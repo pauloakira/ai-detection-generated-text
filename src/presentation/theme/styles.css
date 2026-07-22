@@ -1,0 +1,132 @@
+:root {
+  --bg: #0f1115;
+  --panel: #191c22;
+  --text: #e6e8ec;
+  --muted: #9aa0aa;
+  --accent: #5b8cff;
+  --human: #35c46a;
+  --ai: #ff5b5b;
+  --uncertain: #f0b429;
+  --radius: 10px;
+  font-family: -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.6rem;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin: 0 0 1.25rem;
+}
+
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid #2a2e37;
+  border-radius: var(--radius);
+  padding: 0.85rem;
+  font: inherit;
+  resize: vertical;
+}
+
+button {
+  margin-top: 0.85rem;
+  background: var(--accent);
+  color: white;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0.6rem 1.2rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  color: var(--ai);
+  margin-top: 1rem;
+}
+
+.verdict {
+  margin-top: 1.5rem;
+  background: var(--panel);
+  border: 1px solid #2a2e37;
+  border-left: 4px solid var(--uncertain);
+  border-radius: var(--radius);
+  padding: 1rem 1.15rem;
+}
+
+.verdict--human {
+  border-left-color: var(--human);
+}
+.verdict--ai_generated {
+  border-left-color: var(--ai);
+}
+.verdict--uncertain {
+  border-left-color: var(--uncertain);
+}
+
+.verdict__headline {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.verdict__label {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.verdict__confidence {
+  color: var(--muted);
+  text-transform: capitalize;
+  font-size: 0.85rem;
+}
+
+.verdict__score {
+  color: var(--muted);
+  margin: 0.4rem 0 0.9rem;
+}
+
+.verdict__signals {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.verdict__signals th,
+.verdict__signals td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #2a2e37;
+}
+
+.verdict__signals th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.verdict__meta {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}

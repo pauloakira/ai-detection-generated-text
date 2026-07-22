@@ -2,7 +2,27 @@
 .vscode
 .DS_Store
 __pycache__
+*.pyc
 
-# datasets
+# datasets / model artifacts (keep the dir, ignore contents)
 _data/*
 assets/*
+backend/artifacts/*
+!backend/artifacts/.gitkeep
+
+# python
+.venv
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# node / frontend
+node_modules/
+dist/
+
+# rust / tauri
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/gen/
