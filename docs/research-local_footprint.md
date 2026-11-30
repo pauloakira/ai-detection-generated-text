@@ -1,0 +1,161 @@
+# Local Footprint — Disk, RAM & Latency of the Detection Models
+
+How much disk, memory and time each candidate detector costs on a user's machine, and how
+that shapes packaging. Companion to
+[`research-detection_methods.md`](research-detection_methods.md) (what to build) and
+[`research-software_engineer.md`](research-software_engineer.md) §10 (packaging).
+
+> **How to read this:** rows marked **measured** were run on a real machine (methodology in
+> [§7](#7-methodology--caveats)). Rows marked **from files** use the published weight-file sizes
+> from Hugging Face; their RAM figures are *estimates* (file size + runtime overhead) and are
+> labelled as such. Nothing here measures detection **accuracy**.
+
+---
+
+## 1. Summary
+
+| Tier | What's in it | Disk (installed) | Peak RAM | Latency (~320 tokens) | Runs on |
+|------|--------------|------------------|----------|------------------------|---------|
+| **Lite** (today) | FastAPI + heuristic + TF-IDF | **~0.2 GB** | < 0.3 GB *(estimate)* | < 10 ms *(estimate)* | anything |
+| **Standard** (Phases 1–2) | + GPT-2 features + ModernBERT detector, PyTorch runtime | **~2.3 GB** | **~1.4 GB** CPU, one model at a time | **~0.2 s** CPU · **~0.05 s** MPS | 8 GB laptops |
+| **Standard-slim** (same models, ONNX + fp16) | ONNX Runtime instead of PyTorch | **~1.0 GB** *(estimate)* | similar | similar *(unmeasured)* | 8 GB laptops |
+| **Plus** | Standard, LM upgraded to Qwen2.5-1.5B | ~4.7 GB | **8.3 GB** CPU fp32 · 6.3 GB MPS fp16 | 0.8 s CPU · 0.2 s MPS | 16 GB+ |
+| **Power** (opt-in) | Binoculars, Falcon-7B pair, 4-bit GGUF | **~9.3 GB** model files + runtime | **~11–12 GB** *(estimate)* | unmeasured | 16 GB+ (32 GB comfortable) |
+| **Power, full precision** | Binoculars, Falcon-7B pair, bf16 | **~27 GB** | **~30 GB** *(estimate)* | unmeasured | 32–64 GB, workstation |
+
+**Bottom line:** Phases 1–2 of the recommended algorithm fit comfortably on an 8 GB laptop
+and add ~1–2 GB to the install. Everything 7B-class is an **optional download**, not part of
+the installer.
+
+---
+
+## 2. Runtime dependencies (measured)
+
+Installed size added to a fresh virtualenv, macOS arm64, Python 3.13:
+
+| Stack | Installed | Notes |
+|-------|-----------|-------|
+| `fastapi` + `uvicorn[standard]` + `pydantic` | **26 MB** | today's backend |
+| `scikit-learn` + `numpy` + `scipy` + `joblib` | **187 MB** | classical detectors, meta-classifier |
+| `onnxruntime` + `tokenizers` + `numpy` | **159 MB** | lean inference runtime (needs ONNX-exported models) |
+| `torch` (CPU/MPS build) | **740 MB** | torch itself is 627 MB of it |
+| `torch` + `transformers` + `safetensors` + `tokenizers` | **954 MB** | simplest path to every model below |
+
+**Linux trap.** The default `pip install torch` on Linux x86_64 pulls a **514 MB** wheel plus
+**~1 GB** of NVIDIA CUDA wheels (cuDNN, NCCL, cuSPARSELt, NVSHMEM, compressed sizes; Triton
+on top). The **CPU-only** wheel from `download.pytorch.org/whl/cpu` is **200 MB**. Our
+PyInstaller build for Linux must pin the CPU index (or use ONNX Runtime).
+
+---
+
+## 3. Models we would ship (measured)
+
+Apple M3 Max, 36 GB; input = 319–327 tokens; median of 3 runs after a warm-up. RAM is the
+process peak, including the Python + PyTorch runtime (~210 MB before any model loads). LM
+rows compute **all** Phase-1 features in one pass: perplexity, log-rank, entropy and the
+Fast-DetectGPT criterion.
+
+| Model | Role | Params | Disk (one format) | Peak RAM CPU fp32 | Latency CPU | Peak RAM MPS fp16 | Latency MPS | License |
+|-------|------|--------|-------------------|-------------------|-------------|-------------------|-------------|---------|
+| `distilbert/distilgpt2` | LM features (tiny) | 88M | **339 MB** | 1.2 GB | **65 ms** | — | — | Apache-2.0 |
+| `openai-community/gpt2` | LM features | 137M | **529 MB** | 1.4 GB | **106 ms** | 1.1 GB | **26 ms** | MIT |
+| `GeorgeDrayson/modernbert-ai-detection` | ready-made encoder detector | 150M | **574 MB** | 0.8 GB | **76 ms** | 1.2 GB | **23 ms** | Apache-2.0 |
+| `Qwen/Qwen2.5-0.5B` | stronger LM features | 494M | **953 MB** | 3.7 GB | **250 ms** | 2.3 GB | **80 ms** | Apache-2.0 |
+| `Qwen/Qwen2.5-1.5B` | strongest small LM | 1.54B | **2.96 GB** | 8.3 GB | **717 ms** | 6.3 GB | **188 ms** | Apache-2.0 |
+
+What the numbers say:
+- **Peak RAM is mostly vocabulary-sized tensors, not weights.** GLTR and Fast-DetectGPT
+  features need full-vocabulary log-probabilities at every position (tokens × vocab floats,
+  several copies). The GPT-2 process sits at 0.4 GB after loading (weights are memory-mapped),
+  then peaks at 1.4 GB during inference.
+  Qwen's 152k vocabulary (3× GPT-2's) makes this worse. **Fix:** compute features in chunks
+  of positions; the peak then approaches the weight size.
+- **Qwen on CPU is loaded as fp32**, which doubles the bf16 checkpoint (1.5B → ~6 GB of
+  weights). Loading in bf16, or quantizing, roughly halves it (unmeasured).
+- **MPS is 3–4× faster** than CPU on Apple Silicon for every model tested.
+- **Download only one format.** A Hugging Face *repo* holds duplicate formats (PyTorch, TF,
+  Flax, ONNX…): the `gpt2` repo is **5.2 GB** for a **523 MB** model. Fetch only
+  `*.safetensors` + tokenizer/config, as the benchmark did.
+
+---
+
+## 4. Larger models (from files, not run)
+
+Published file sizes; RAM = weights + roughly 1–2 GB of activations/runtime (**estimate**).
+
+| Model | Used by | Params | bf16/fp16 file | 8-bit GGUF | 4-bit GGUF (Q4_K_M) | Est. RAM, 4-bit | License / access |
+|-------|---------|--------|----------------|-----------|----------------------|-----------------|------------------|
+| GPT-Neo-2.7B | Fast-DetectGPT (paper default) | 2.7B | ~5 GB *(computed; repo ships fp32: 10 GB)* | — | — | — | MIT |
+| GPT-J-6B | Fast-DetectGPT sampling (paper) | 6B | ~12 GB *(computed; main branch fp32: 23 GB)* | — | — | — | Apache-2.0 |
+| Falcon-7B | Binoculars performer | 7.2B | **13.4 GB** | 7.1 GB | **4.6 GB** | ~6 GB | Apache-2.0 |
+| Falcon-7B-Instruct | Binoculars observer | 7.2B | **13.4 GB** | 7.1 GB | **4.6 GB** | ~6 GB | Apache-2.0 |
+| Llama-3-8B | Fast-DetectGPT (authors' 2026 pick) | 8.0B | **15.0 GB** | 8.0 GB | **4.6 GB** | ~6 GB | **Llama 3 license, gated** |
+| Qwen2.5-1.5B + -Instruct | Binoculars-lite (experimental) | 2 × 1.5B | 2 × 2.9 GB | 2 × 1.8 GB | **2 × 1.0 GB** | ~3–4 GB | Apache-2.0 |
+
+- **Binoculars needs both models resident** (two forward passes per text): 2 × 4.6 GB = **9.3 GB**
+  of files at 4-bit, **~27 GB** at bf16.
+- **GGUF needs a second runtime** (llama.cpp / `llama-cpp-python`) that can return full-vocabulary
+  logits. That's workable, but **nobody has published how 4-bit quantization affects these
+  detectors' accuracy**. We would have to validate it before shipping.
+- **Llama 3 is gated and licensed.** It can't be fetched without a Hugging Face account and
+  license acceptance, and redistribution carries attribution terms. Prefer Apache-2.0 models
+  (Falcon, Qwen2.5 ≤ 1.5B) for anything we download automatically.
+
+---
+
+## 5. Hardware tiers
+
+What runs on which user machine (Apple Silicon has unified memory, so "RAM" is also GPU memory).
+
+| User machine | Lite | Standard | Plus | Power (4-bit) | Power (bf16) |
+|--------------|:----:|:--------:|:----:|:-------------:|:------------:|
+| 8 GB (base MacBook Air, older Linux laptops) | ✅ | ✅ | ⚠️ swaps | ❌ | ❌ |
+| 16 GB | ✅ | ✅ | ✅ | ⚠️ tight while other apps run | ❌ |
+| 32–36 GB | ✅ | ✅ | ✅ | ✅ | ⚠️ |
+| 64 GB+ / discrete GPU ≥ 24 GB | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+The app should read total memory at startup and **only offer packs that fit** (the domain
+already has `ModelInfo.loaded`; add a `requirements` field).
+
+---
+
+## 6. Packaging decisions
+
+1. **Installer ships Lite + Standard models.** Roughly **1–2.3 GB** on disk depending on the
+   ONNX-vs-PyTorch choice. That keeps the app fully offline from the first launch.
+2. **Plus and Power are on-demand "model packs".** The UI shows the exact size and RAM need
+   before download. Packs download resumably with checksum verification into the app data
+   dir (`~/Library/Application Support/<app>/models`, `$XDG_DATA_HOME/<app>/models`).
+   Also support **importing a pack from a file** for air-gapped machines.
+   *(Any network fetch is an explicit, user-initiated action; this extends §14 of the
+   architecture doc.)*
+3. **Store weights as fp16/bf16 safetensors** (half of fp32). Compute in fp32 on CPU only where
+   accuracy needs it.
+4. **Evaluate ONNX Runtime for the Standard tier.** It saves ~800 MB installed vs PyTorch
+   (159 MB vs 954 MB). Do it once the models are fixed; exporting a model for GLTR features
+   with full logits is straightforward.
+5. **Linux builds use CPU-only PyTorch** (or ONNX Runtime). Never ship the CUDA wheels by default.
+6. **Chunk vocabulary-sized computations** and cap at 512 tokens per window (sliding windows
+   for long documents). That bounds peak RAM regardless of input length.
+7. **One model loaded at a time on low-RAM machines.** The ensemble runs detectors
+   sequentially and can unload between them. The `ModelRepository` decides based on
+   available memory.
+
+---
+
+## 7. Methodology & caveats
+
+- **Machine:** Apple M3 Max, 14 cores, 36 GB unified memory, macOS 27.2.
+- **Software:** Python 3.13.7, PyTorch 2.15.0, transformers 5.24.1, onnxruntime 1.32.0,
+  scikit-learn 1.9.1.
+- **Install sizes:** `du` on a fresh virtualenv before/after `pip install`.
+- **Model runs:** each model in a **fresh process**; CPU in fp32, MPS in fp16; only
+  `*.safetensors` + tokenizer/config downloaded; RSS = `ru_maxrss` (high-water mark,
+  includes the ~210 MB Python/PyTorch base); median of 3 timed runs after one warm-up.
+  Script: `bench.py` (kept in the session scratchpad; we can move it to `research/` if useful).
+- **On MPS**, RSS reflects unified-memory usage, which is the right number for a Mac user.
+- **Not measured:** Linux and Intel-Mac performance, PyInstaller/Tauri bundle size, ONNX
+  latency, quantized-model behaviour, and 7B-class runtime numbers (only file sizes).
+- **The benchmark proves the plumbing works, not that it detects well.** Feature values were
+  computed on one repeated paragraph. Accuracy comes from the evaluation gate in the methods
+  doc, §5.
