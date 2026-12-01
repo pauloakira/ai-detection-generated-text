@@ -18,7 +18,7 @@ that shapes packaging. Companion to
 |------|--------------|------------------|----------|------------------------|---------|
 | **Lite** (today) | FastAPI + heuristic + TF-IDF | **~0.2 GB** | < 0.3 GB *(estimate)* | < 10 ms *(estimate)* | anything |
 | **Standard** (Phases 1–2) | + GPT-2 features + ModernBERT detector, PyTorch runtime | **~2.3 GB** | **~1.4 GB** CPU, one model at a time | **~0.2 s** CPU · **~0.05 s** MPS | 8 GB laptops |
-| **Standard-slim** (same models, ONNX + fp16) | ONNX Runtime instead of PyTorch | **~1.0 GB** *(estimate)* | similar | similar *(unmeasured)* | 8 GB laptops |
+| ~~Standard-slim~~ (same models, ONNX) | ONNX Runtime instead of PyTorch | ~1.0 GB *(estimate)* | 1.6 GB (GPT-2, CPU) | **1.6–4× slower than PyTorch, see §8; rejected on macOS** | 8 GB laptops |
 | **Plus** | Standard, LM upgraded to Qwen2.5-1.5B | ~4.7 GB | **8.3 GB** CPU fp32 · 6.3 GB MPS fp16 | 0.8 s CPU · 0.2 s MPS | 16 GB+ |
 | **Power** (opt-in) | Binoculars, Falcon-7B pair, 4-bit GGUF | **~9.3 GB** model files + runtime | **~11–12 GB** *(estimate)* | unmeasured | 16 GB+ (32 GB comfortable) |
 | **Power, full precision** | Binoculars, Falcon-7B pair, bf16 | **~27 GB** | **~30 GB** *(estimate)* | unmeasured | 32–64 GB, workstation |
@@ -131,9 +131,9 @@ already has `ModelInfo.loaded`; add a `requirements` field).
    architecture doc.)*
 3. **Store weights as fp16/bf16 safetensors** (half of fp32). Compute in fp32 on CPU only where
    accuracy needs it.
-4. **Evaluate ONNX Runtime for the Standard tier.** It saves ~800 MB installed vs PyTorch
-   (159 MB vs 954 MB). Do it once the models are fixed; exporting a model for GLTR features
-   with full logits is straightforward.
+4. ~~Evaluate ONNX Runtime for the Standard tier.~~ **Evaluated in §8 and rejected for macOS.**
+   It is 1.6–4× slower than PyTorch, and the CoreML provider doesn't help. The export itself
+   worked, with features computed inside the graph.
 5. **Linux builds use CPU-only PyTorch** (or ONNX Runtime). Never ship the CUDA wheels by default.
 6. **Chunk vocabulary-sized computations** and cap at 512 tokens per window (sliding windows
    for long documents). That bounds peak RAM regardless of input length.
@@ -159,3 +159,87 @@ already has `ModelInfo.loaded`; add a `requirements` field).
 - **The benchmark proves the plumbing works, not that it detects well.** Feature values were
   computed on one repeated paragraph. Accuracy comes from the evaluation gate in the methods
   doc, §5.
+
+---
+
+## 8. Runtime spike — Rust vs Python (2026-12-01)
+
+**Question.** Should inference move from the Python sidecar into the Tauri app (Rust),
+running models with `ort` (ONNX Runtime) or `candle` (Hugging Face, Metal GPU)? The rule set
+in advance: go Rust only if it stays within ~1.5× of PyTorch on the Apple GPU.
+
+**Answer: no, not now.** PyTorch was the fastest runtime in every configuration tested. Keep
+the **Python + PyTorch sidecar** for inference. Code: [`research/spikes/runtime/`](../research/spikes/runtime/).
+
+### Results
+
+Same machine and input as §3 (M3 Max, 319–327 tokens). Values are median warm latency over 10
+runs after a warm-up, with the model files already in the page cache. LM rows compute all
+Phase-1 features (log-likelihood, log-rank, entropy, Fast-DetectGPT terms). Outputs agree
+across runtimes: perplexity to 3–4 decimals, ModernBERT probabilities to 4.
+
+| Model | PyTorch CPU (fp32) | PyTorch MPS (fp16) | ORT CPU, Python | ORT CPU, Rust | ORT CoreML | candle CPU | candle Metal |
+|---|---|---|---|---|---|---|---|
+| GPT-2 features | **72 ms** | **23 ms** | 117 ms (10 threads) | 275 ms | 312 ms | no GPT-2 in candle | no GPT-2 in candle |
+| ModernBERT detector | **71 ms** | **23 ms** | 118 ms | 213 ms | 282 ms | 312 ms | 58 ms (f32) |
+| Qwen2.5-0.5B features | **229 ms** | **76 ms** | not exported | not exported | not exported | 678 ms | 100 ms (f16) |
+
+| Other measurement | Python + PyTorch | Rust |
+|---|---|---|
+| Start to first result (MPS / Metal, files cached) | ~2.3 s | **0.2–0.4 s** (first Metal run ever: ~5 s, compiling GPU kernels) |
+| Peak RAM, Qwen2.5-0.5B on GPU | 2.27 GB | 2.23 GB |
+| Peak RAM, GPT-2 on ORT CPU | 1.6 GB (Python) | 3.2 GB (Rust) |
+| Runtime size | ~954 MB (torch + transformers) | 9 MB binary (+ ~30 MB ORT dylib if used) |
+
+### What the numbers say
+
+- **ONNX Runtime is the slowest path on Apple Silicon.** On CPU it is 1.6× slower than PyTorch
+  from Python, and 3–4× slower from Rust. The Rust gap is the same `.dylib` driven through
+  `ort` 2.0.0-rc.15; thread count and optimization level did not close it, and the cause was
+  not found. The CoreML provider never reached the GPU usefully: the `MLProgram` format fails
+  to load, and `NeuralNetwork` runs at 280–310 ms.
+- **candle with Metal is the only competitive Rust path.** On Qwen it is 1.3× slower than
+  PyTorch, which passes the 1.5× bar. On ModernBERT it is 2.5× slower, which fails: candle's
+  ModernBERT mixes f16 and f32 and only runs in f32. candle has **no GPT-2**, our Phase-1
+  default, so using it would mean porting the model.
+- **Rust's real wins are cold start and size**, not throughput. Cold start matters once per
+  app launch. A warm sidecar that loads models in the background at launch hides most of it.
+- **The bigger throughput lever is batching**, not language. Scoring 8–16 windows per forward
+  pass on MPS should beat any per-window gain above. That is unmeasured; it is the next
+  benchmark when the windowing code exists.
+
+**Revisit when:** candle gains a GPT-2 implementation, or fixes ModernBERT in f16, or the
+Phase-3 7B models make cold start and RAM dominate. The `Detector` port makes a Rust/candle
+adapter a contained change.
+
+### Model storage on the external SSD
+
+Models live on `/Volumes/External SSD/_ai_data` (HFS+, 931 GB, ~777 GB free):
+
+```
+_ai_data/
+├── hf_cache/hub/       # Hugging Face downloads (safetensors + tokenizer/config only)
+└── models/onnx/        # spike exports: gpt2-features (476 MB), modernbert-detector (574 MB)
+```
+
+**⚠️ The SSD is connected at USB 2.0 speed.** The bridge (VIA/VLI 0x0715, a USB 3.1 Gen 2
+part) linked at **480 Mb/s**. A read that bypassed the page cache measured **36 MB/s**:
+2.88 GiB in 83 s. That explains the 13–18 s first loads seen during the spike. At that speed
+a cold load takes about:
+
+| Model files | Cold load at 36 MB/s | At ~400 MB/s (USB 3 / USB-C, *estimate*) |
+|---|---|---|
+| GPT-2 (0.5 GB) | ~14 s | ~1.3 s |
+| Qwen2.5-1.5B (2.9 GB) | ~83 s | ~7 s |
+| Binoculars pair, 4-bit (9.3 GB) | ~4.4 min | ~24 s |
+
+Fix: plug the SSD straight into a Mac USB-C/Thunderbolt port with a USB 3.1+ cable. The
+"USB 2.0 BILLBOARD" device on the same bus suggests a USB-C adapter or hub negotiating
+USB 2.0. Once a model is in the page cache, the drive speed no longer matters until
+memory pressure evicts it.
+
+**App requirements:**
+- The models directory is configurable (`MODELS_DIR`), defaulting to the app-data folder.
+  Paths must be quoted, because "External SSD" contains a space.
+- If the drive is missing, the app falls back to the Lite tier and says so.
+- Load models at launch in the background, so the first analysis doesn't pay the cold read.

@@ -429,6 +429,9 @@ Lightweight ADR entries — append as the project evolves (mirrors `pretty-markd
 | 2026-07-21 | **Package Python via PyInstaller as a Tauri `externalBin`** | Single double-click app; no Python install for the user (§10) |
 | 2026-07-21 | **`uncertain` verdict band + calibration are first-class** | Detectors generalize poorly across models and are brittle to paraphrase; over-claiming certainty is a real harm (§8) |
 | 2026-07-21 | **Sidecar supervised by Rust; per-launch bearer token; loopback-only** | Reliability (restart on crash) + privacy/security for sensitive text (§13, §14) |
+| 2026-12-01 | **Inference stays in Python + PyTorch** (MPS on macOS, CPU-only wheel on Linux); Rust inference (`ort`, `candle`) evaluated and **rejected for now** | Performance is the priority. PyTorch was fastest everywhere: GPT-2 23 ms MPS vs candle (no GPT-2) and ORT CoreML 312 ms; ModernBERT 23 ms vs candle Metal 58 ms. Rust wins only cold start and size. Revisit if candle closes the gap ([footprint §8](research-local_footprint.md#8-runtime-spike--rust-vs-python-2026-12-01)) |
+| 2026-12-01 | **ONNX Runtime is not the Standard-tier runtime on macOS** | 1.6–4× slower than PyTorch on CPU; the CoreML provider fails (`MLProgram`) or is slower than CPU. The ~800 MB install saving does not justify the speed loss |
+| 2026-12-01 | **Model weights live in a configurable `MODELS_DIR`** (dev: external SSD `/Volumes/External SSD/_ai_data`) | Keeps 5+ GB of weights off the system disk. The app must handle the drive being absent (fall back to Lite) |
 | 2026-07-21 | **Training stays in `research/`; app ships versioned artifacts and only infers** | Separate offline training from the request path; reproducible verdicts (§6) |
 
 ---
