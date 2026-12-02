@@ -76,7 +76,9 @@ class OperatingPoint:
 
 
 # Default (uncalibrated) per-detector weights for the weighted-mean fallback.
-_DEFAULT_WEIGHTS = {"heuristic_baseline": 0.25}
+# The heuristic is weak; the published ModernBERT checkpoint scores even clearly
+# human prose high (out-of-domain), so it counts half until calibration exists.
+_DEFAULT_WEIGHTS = {"heuristic_baseline": 0.25, "modernbert": 0.5}
 
 # Hand-set default for the GPT-2 feature detector: a logistic on the
 # Fast-DetectGPT analytic criterion only. Human prose under GPT-2 typically

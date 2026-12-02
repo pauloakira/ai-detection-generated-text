@@ -10,7 +10,7 @@ It depends only on the Domain — never on FastAPI or any concrete detector.
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from app.domain.models import AnalysisResult, ModelInfo, Signal
 from app.domain.ports import Detector, fuse
@@ -19,13 +19,18 @@ from app.domain.ports import Detector, fuse
 class DetectionService:
     def __init__(
         self,
-        detectors: Sequence[Detector],
-        model_set_version: str = "2026.07.0",
+        detectors: Sequence[Detector] | Callable[[], Sequence[Detector]],
+        model_set_version: str = "2026.12.0",
     ) -> None:
-        if not detectors:
+        # A callable lets detectors that finish loading in the background join later.
+        self._provider = detectors if callable(detectors) else (lambda d=tuple(detectors): d)
+        if not self._provider():
             raise ValueError("DetectionService requires at least one detector")
-        self._detectors = tuple(detectors)
         self._model_set_version = model_set_version
+
+    @property
+    def _detectors(self) -> Sequence[Detector]:
+        return self._provider()
 
     def analyze(self, text: str) -> AnalysisResult:
         started = time.perf_counter()
