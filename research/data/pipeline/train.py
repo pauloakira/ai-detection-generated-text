@@ -1,0 +1,265 @@
+"""Step 3: fit detectors + fusion, choose thresholds on human calibration windows, write
+calibration.json and the joblib artifact.
+
+    python -m pipeline.train [--version 2026.12.0]
+
+Fitting uses split == "train" only. Fusion is fitted on out-of-fold detector scores
+(GroupKFold by group_id) so it never sees a detector's score on its own training text.
+Thresholds use split == "calib" human academic windows only. Sensitivity / specificity at
+each operating point are measured on split == "test" (academic, no attack) with
+group-bootstrap 95% CIs (windows of one document are not independent).
+
+Every window's detector scores are written to <SSD>/calibration/<version>/scores.parquet for
+pipeline.evaluate.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+
+import joblib
+import numpy as np
+import pandas as pd
+import sklearn
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import GroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+from . import features as F
+from .paths import CALIBRATION, MANIFESTS, WINDOWS
+from .textnorm import MAX_TOKENS, OVERLAP_WORDS, WINDOW_WORDS
+
+SEED = 13
+TARGET_FPRS = (0.01, 0.05)
+# names match the backend detectors (backend/app/infrastructure/detectors/*.py)
+GPT2_FEATURES = ["log_likelihood", "log_rank", "entropy", "fastdetect_crit"]
+MB_FEATURES = ["logit"]
+DETECTORS = ["lm_features_gpt2", "modernbert", "classical_tfidf"]
+
+
+def tfidf_pipeline(C: float = 4.0) -> Pipeline:
+    return Pipeline([
+        ("tfidf", TfidfVectorizer(lowercase=True, ngram_range=(1, 2), min_df=3,
+                                  max_features=300_000, sublinear_tf=True, dtype=np.float32)),
+        ("clf", LogisticRegression(C=C, class_weight="balanced", max_iter=3000)),
+    ])
+
+
+def dense_pipeline() -> Pipeline:
+    return Pipeline([("scaler", StandardScaler()),
+                     ("clf", LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000))])
+
+
+def load_table() -> pd.DataFrame:
+    win = pd.read_parquet(WINDOWS / "windows.parquet")
+    g = F.load("gpt2")
+    m = F.load("modernbert")
+    g["log_likelihood"] = -g["log_ppl"]          # mean token log-likelihood
+    m = m.rename(columns={"logit_1_minus_0": "logit"})  # = log(p_ai / (1 - p_ai)), class 1 = AI
+    df = win.merge(g, on="win_id", how="inner").merge(m, on="win_id", how="inner")
+    missing = len(win) - len(df)
+    if missing:
+        print(f"[train] WARNING {missing} windows lack cached features and are skipped")
+    return df.reset_index(drop=True)
+
+
+def fit_detectors(tr: pd.DataFrame) -> dict[str, Pipeline]:
+    models = {
+        "lm_features_gpt2": dense_pipeline().fit(tr[GPT2_FEATURES].values, tr.label.values),
+        "modernbert": dense_pipeline().fit(tr[MB_FEATURES].values, tr.label.values),
+        "classical_tfidf": tfidf_pipeline().fit(tr.text.values, tr.label.values),
+    }
+    return models
+
+
+def detector_logits(models: dict[str, Pipeline], df: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "lm_features_gpt2": models["lm_features_gpt2"].decision_function(df[GPT2_FEATURES].values),
+        "modernbert": models["modernbert"].decision_function(df[MB_FEATURES].values),
+        "classical_tfidf": models["classical_tfidf"].decision_function(df.text.values),
+    }, index=df.index)
+
+
+def threshold_at_fpr(human_scores: np.ndarray, fpr: float) -> float:
+    """Smallest threshold t (score >= t flags AI) with empirical FPR <= fpr."""
+    s = np.sort(human_scores)
+    k = int(np.floor(fpr * len(s)))  # number of humans allowed at/above t
+    if k == 0:
+        return float(np.nextafter(s[-1], np.inf))
+    return float(np.nextafter(s[len(s) - k - 1], np.inf))
+
+
+def group_bootstrap(df: pd.DataFrame, flag: np.ndarray, n: int = 1000) -> dict:
+    """Sensitivity/specificity with 95% CIs, resampling documents (group_id)."""
+    rng = np.random.default_rng(SEED)
+    d = pd.DataFrame({"g": df.group_id.values, "y": df.label.values, "f": flag})
+    agg = d.groupby(["g", "y"]).f.agg(["sum", "count"]).unstack(fill_value=0)
+    agg = agg.reindex(columns=pd.MultiIndex.from_product([["sum", "count"], [0, 1]]),
+                      fill_value=0)
+    pos_s, pos_n = agg[("sum", 1)].values, agg[("count", 1)].values
+    neg_s, neg_n = agg[("sum", 0)].values, agg[("count", 0)].values
+    sens = pos_s.sum() / max(pos_n.sum(), 1)
+    spec = 1 - neg_s.sum() / max(neg_n.sum(), 1)
+    G = len(agg)
+    bs_sens, bs_spec = [], []
+    for _ in range(n):
+        i = rng.integers(0, G, G)
+        bs_sens.append(pos_s[i].sum() / max(pos_n[i].sum(), 1))
+        bs_spec.append(1 - neg_s[i].sum() / max(neg_n[i].sum(), 1))
+    ci = lambda a: [float(np.quantile(a, 0.025)), float(np.quantile(a, 0.975))]  # noqa: E731
+    return {"sensitivity": float(sens), "specificity": float(spec),
+            "sensitivity_ci95": ci(bs_sens), "specificity_ci95": ci(bs_spec),
+            "n_ai": int(pos_n.sum()), "n_human": int(neg_n.sum()),
+            "n_ai_docs": int((pos_n > 0).sum()), "n_human_docs": int((neg_n > 0).sum())}
+
+
+def sigmoid(x):
+    return 1 / (1 + np.exp(-x))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--version", default="2026.12.0")
+    a = ap.parse_args()
+    out = CALIBRATION / a.version
+    out.mkdir(parents=True, exist_ok=True)
+
+    df = load_table()
+    tr = df[df.split == "train"]
+    print(f"[train] train windows: {len(tr)} ({tr.label.mean():.2f} AI)", flush=True)
+
+    # ---- out-of-fold detector scores for the fusion -------------------------------------
+    oof = pd.DataFrame(index=tr.index, columns=DETECTORS, dtype=float)
+    for k, (i, j) in enumerate(GroupKFold(n_splits=5).split(tr, tr.label, tr.group_id)):
+        m = fit_detectors(tr.iloc[i])
+        oof.iloc[j] = detector_logits(m, tr.iloc[j]).values
+        print(f"[train] fold {k}: " + ", ".join(
+            f"{d} AUROC {roc_auc_score(tr.label.iloc[j], oof.iloc[j][d]):.3f}" for d in DETECTORS),
+            flush=True)
+    # fusion over per-detector probabilities (the backend's FusionCalibration contract)
+    fusion = LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)
+    fusion.fit(sigmoid(oof[DETECTORS].values.astype(float)), tr.label.values)
+
+    # ---- final detectors on all training windows ----------------------------------------
+    models = fit_detectors(tr)
+    scores = detector_logits(models, df)
+    for d in DETECTORS:
+        scores[f"{d}_prob"] = sigmoid(scores[d])
+    scores["fused"] = sigmoid(fusion.decision_function(
+        scores[[f"{d}_prob" for d in DETECTORS]].values))
+    meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "label", "generator",
+                 "attack", "group_id", "split", "n_words"]
+    sc = pd.concat([df[meta_cols], scores], axis=1)
+    sc.to_parquet(out / "scores.parquet", index=False)
+
+    # ---- thresholds on human calibration windows ----------------------------------------
+    cal_h = sc[(sc.split == "calib") & (sc.label == 0) & sc.academic & (sc.attack == "none")]
+    test = sc[(sc.split == "test") & sc.academic & (sc.attack == "none")]
+    print(f"[train] calib human windows: {len(cal_h)}; test windows: {len(test)}", flush=True)
+
+    def ops(col: str) -> list[dict]:
+        res = []
+        for t in TARGET_FPRS:
+            thr = threshold_at_fpr(cal_h[col].values, t)
+            m = group_bootstrap(test, (test[col].values >= thr).astype(int))
+            res.append({"target_fpr": t, "threshold": thr,
+                        "sensitivity": m["sensitivity"], "specificity": m["specificity"],
+                        "n_human": m["n_human"], "n_ai": m["n_ai"],
+                        "sensitivity_ci95": m["sensitivity_ci95"],
+                        "specificity_ci95": m["specificity_ci95"],
+                        "n_human_docs": m["n_human_docs"], "n_ai_docs": m["n_ai_docs"],
+                        "calib_fpr": float((cal_h[col].values >= thr).mean()),
+                        "n_calib_human": int(len(cal_h))})
+        return res
+
+    fused_ops = ops("fused")
+    det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}  # thresholds on P(AI)
+
+    # ---- cascade band for the cheap stage -----------------------------------------------
+    cal_ai = sc[(sc.split == "calib") & (sc.label == 1) & sc.academic & (sc.attack == "none")]
+    cheap = "classical_tfidf_prob"
+    cascade = {
+        "detector": "classical_tfidf", "score": "probability",
+        "low": float(np.quantile(cal_ai[cheap], 0.01)),
+        "high": threshold_at_fpr(cal_h[cheap].values, 0.005),
+        "rule": "run the expensive detectors only when low <= P_tfidf(AI) < high; below low "
+                "the window is human, at/above high it is AI, without the expensive stage. "
+                "<= 1% of calib AI windows fall below low; <= 0.5% of calib human windows "
+                "reach high.",
+    }
+
+    # ---- artifacts ----------------------------------------------------------------------
+    joblib.dump(models["classical_tfidf"], out / "classical_tfidf.joblib", compress=3)
+
+    def dense_params(p: Pipeline, feats: list[str]) -> dict:
+        s, c = p.named_steps["scaler"], p.named_steps["clf"]
+        return {"features": feats, "scaler": {"mean": s.mean_.tolist(), "std": s.scale_.tolist()},
+                "coef": c.coef_[0].tolist(), "intercept": float(c.intercept_[0])}
+
+    from huggingface_hub import scan_cache_dir  # noqa: F401  (revision lookup below)
+
+    def rev(repo: str) -> str:
+        from .paths import HF_CACHE
+        refs = HF_CACHE / "hub" / f"models--{repo.replace('/', '--')}" / "refs" / "main"
+        return refs.read_text().strip() if refs.exists() else ""
+
+    summary = json.loads((MANIFESTS / "windows_summary.json").read_text())
+    calib = {
+        "version": a.version,
+        "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "window": {"words": WINDOW_WORDS, "overlap": OVERLAP_WORDS, "max_tokens": MAX_TOKENS,
+                   "normalisation": "research/data/pipeline/textnorm.py (NFKC, invisible-char "
+                                    "removal, per-word homoglyph folding, whitespace collapse)"},
+        "detectors": {
+            "lm_features_gpt2": {
+                "model": F.GPT2, "revision": rev(F.GPT2),
+                **dense_params(models["lm_features_gpt2"], GPT2_FEATURES),
+                "output": "P(AI) = sigmoid(intercept + coef . ((x - mean) / std))",
+                "feature_definitions": "pipeline/features.py docstring; ids truncated to "
+                                       "max_tokens, no BOS; log_likelihood = mean token "
+                                       "log-likelihood",
+                "operating_points": det_ops["lm_features_gpt2"],
+            },
+            "modernbert": {
+                "model": F.MODERNBERT, "revision": rev(F.MODERNBERT),
+                **dense_params(models["modernbert"], MB_FEATURES),
+                "output": "P(AI) = sigmoid(intercept + coef . ((x - mean) / std))",
+                "feature_definitions": "logit = classifier logits[1] - logits[0] "
+                                       "(= log(p1 / (1 - p1)) of the softmax), "
+                                       "tokenizer truncation max_length = max_tokens",
+                "operating_points": det_ops["modernbert"],
+            },
+            "classical_tfidf": {
+                "joblib_path": "classical_tfidf.joblib",
+                "sklearn_version": sklearn.__version__,
+                "input": "normalised window text",
+                "output": "P(AI) = pipeline.predict_proba([text])[0, 1] "
+                          "(= sigmoid(decision_function))",
+                "operating_points": det_ops["classical_tfidf"],
+            },
+        },
+        "fusion": {
+            "detectors": DETECTORS,
+            "coef": fusion.coef_[0].tolist(), "intercept": float(fusion.intercept_[0]),
+            "output": "P(AI) = sigmoid(intercept + sum(coef[i] * P_i(AI)))",
+            "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train split",
+        },
+        "operating_points": fused_ops,
+        "operating_points_measured_on": "split=test, academic, no attack (windows); "
+                                        "thresholds chosen on split=calib human academic windows",
+        "cascade": cascade,
+        "data": {"windows_by_split_label": summary["by_split_label"],
+                 "provenance": "research/data/manifests/provenance.json"},
+        "eval": {},  # filled by pipeline.evaluate
+    }
+    (out / "calibration.json").write_text(json.dumps(calib, indent=2))
+    print(json.dumps(fused_ops, indent=1))
+    print(f"[train] wrote {out}/calibration.json")
+
+
+if __name__ == "__main__":
+    main()
