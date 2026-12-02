@@ -1,0 +1,374 @@
+{
+  "note": "Raw files live on the external SSD (<SSD>/hf_cache and <SSD>/datasets); nothing here is committed except this manifest. sha256 of raw files = Hub LFS oid (verified by huggingface_hub on download).",
+  "download_bytes_total": 16416148448,
+  "sources": {
+    "raid_abstracts": {
+      "name": "raid_abstracts",
+      "repo_id": "liamdugan/raid",
+      "revision": "refs/convert/parquet",
+      "url": "https://huggingface.co/datasets/liamdugan/raid",
+      "licence": "MIT",
+      "role": "AI + human counterparts, arXiv abstracts domain, 11 generators, attacks",
+      "note": "Hub auto-converted parquet of train.csv; files 0000-0002 hold every 'abstracts' row (row-group statistics checked). The 11.8 GB CSV was not downloaded.",
+      "commit": "7fa64ec8ecd834d86993ece8dfd81440c9c15348",
+      "fetched": "2026-12-02T01:09:21+00:00",
+      "files": [
+        {
+          "file": "raid/partial-train/0000.parquet",
+          "bytes": 209452355,
+          "sha256": "41c9bbd00d1d5ba587d3f157c5d201cd06f275af26ff5ba6b914d927c3b42b35"
+        },
+        {
+          "file": "raid/partial-train/0001.parquet",
+          "bytes": 228057422,
+          "sha256": "ea98d4bd8f26bc195f9c1cc60d200c82471376707b5a8b6622004a8b76065fd0"
+        },
+        {
+          "file": "raid/partial-train/0002.parquet",
+          "bytes": 206761605,
+          "sha256": "a5783a016c6ce8fb5cc855d1fbe48c810fafe14ee0c10e07e27f61f7c881e752"
+        }
+      ]
+    },
+    "mage": {
+      "name": "mage",
+      "repo_id": "yaful/MAGE",
+      "revision": "main",
+      "url": "https://huggingface.co/datasets/yaful/MAGE",
+      "licence": "Apache-2.0",
+      "role": "AI + human, 10 domains incl. sci_gen, 27 generators; OOD GPT-4 and paraphrase sets",
+      "commit": "342663f0a2b775455c023f5d36a1341ff0ec5402",
+      "fetched": "2026-12-02T01:09:51+00:00",
+      "files": [
+        {
+          "file": "train.csv",
+          "bytes": 403744528,
+          "sha256": "07b95008964d6be412aa764aa1e515d652c345305cebc522a7612c6015ba373a"
+        },
+        {
+          "file": "valid.csv",
+          "bytes": 72276577,
+          "sha256": "005e200957a4da551c8ac37079f43811db9c32f5141e3bdabb1caa257588691f"
+        },
+        {
+          "file": "test.csv",
+          "bytes": 71739623,
+          "sha256": "dcb8a8a8de1459d382ac2da5e0f1c39452e8bc47d186d7393f3ed4308f762ac7"
+        },
+        {
+          "file": "test_ood_set_gpt.csv",
+          "bytes": 2191864,
+          "sha256": null
+        },
+        {
+          "file": "test_ood_set_gpt_para.csv",
+          "bytes": 3614100,
+          "sha256": null
+        }
+      ]
+    },
+    "detectrl_x": {
+      "name": "detectrl_x",
+      "repo_id": "WUJUNCHAO/DetectRL-X",
+      "revision": "main",
+      "url": "https://huggingface.co/datasets/WUJUNCHAO/DetectRL-X",
+      "licence": "MIT",
+      "role": "Held-out modern generators (DeepSeek-V3, Gemini-2.5-Flash, GPT-4o, Qwen-Max), paraphrase and polishing attacks; English rows only are kept",
+      "commit": "cab73b0b0178e52fe148239bb8d1e1e4727a9d6b",
+      "fetched": "2026-12-02T01:12:16+00:00",
+      "files": [
+        {
+          "file": "Binary/binary_general_open.json",
+          "bytes": 878631989,
+          "sha256": "815be1667a5e7404d9e513ab339c214c713bd7ac4eb46f375fa0a26bf2dfc15f"
+        },
+        {
+          "file": "Binary/binary_decoder_paraphrasing_open.json",
+          "bytes": 859818880,
+          "sha256": "95ce677961f9cb9de51226f40aa515bcc36f6d036b4181bcd14dc1f35641ca58"
+        },
+        {
+          "file": "Binary/binary_polishing_open.json",
+          "bytes": 878983479,
+          "sha256": "2df191654f380cf3055dac25df9cfc88d502b6ef0564ba647b9a9f1baea377fc"
+        }
+      ]
+    },
+    "pes2o": {
+      "name": "pes2o",
+      "repo_id": "common-pile/peS2o_filtered",
+      "revision": "main",
+      "url": "https://huggingface.co/datasets/common-pile/peS2o_filtered",
+      "licence": "ODC-By (collection); per-document open licence (CC-BY etc.) in metadata.license",
+      "role": "Human academic full text (open-access papers), filtered to created < 2022-11-01",
+      "commit": "297747513bfb0ff1fbf61ddad3b03319d0f04597",
+      "fetched": "2026-12-02T01:14:17+00:00",
+      "files": [
+        {
+          "file": "peS2o-0000.json.gz",
+          "bytes": 652928967,
+          "sha256": "27707c0abf0929a9319841d3e34acd16206ab11349f312e1c224359941ae4fef"
+        },
+        {
+          "file": "peS2o-0001.json.gz",
+          "bytes": 615005841,
+          "sha256": "b3f3a77f48baa8c98b0c20eaaad0ab91ff6b1603397916d8bf2e291fe041d1ee"
+        }
+      ]
+    },
+    "theses_fr": {
+      "name": "theses_fr",
+      "repo_id": "Zenodo-ML/Doctoral-Theses-France-1985-2025-19453191",
+      "revision": "main",
+      "url": "https://huggingface.co/datasets/Zenodo-ML/Doctoral-Theses-France-1985-2025-19453191",
+      "licence": "CC-BY-4.0 (original Zenodo licence)",
+      "role": "Human thesis abstracts (English-language abstracts of PhD theses defended in France before 2022); only abstract text, year and discipline are kept",
+      "commit": "06d22221ff472b5e8f8dfe0cb4cbd138ff095e5e",
+      "fetched": "2026-12-02T01:15:18+00:00",
+      "files": [
+        {
+          "file": "theses-dataset-v1.0.0.parquet",
+          "bytes": 589343509,
+          "sha256": "93342f9fc068edcbe53185487b222cf681a56fe55dd9aa8a2706f5922e5477c5"
+        }
+      ]
+    },
+    "gen_qwen2.5-1.5b-instruct": {
+      "name": "gen_qwen2.5-1.5b-instruct",
+      "repo_id": "Qwen/Qwen2.5-1.5B-Instruct",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct",
+      "licence": "Apache-2.0",
+      "role": "Local generator of long-form academic AI text (training generator)",
+      "kind": "model",
+      "commit": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "bytes": 3098955668,
+      "fetched": "2026-12-02T01:20:27+00:00"
+    },
+    "gen_phi-3.5-mini-instruct": {
+      "name": "gen_phi-3.5-mini-instruct",
+      "repo_id": "microsoft/Phi-3.5-mini-instruct",
+      "url": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct",
+      "licence": "MIT",
+      "role": "Local generator of long-form academic AI text (held out: unseen-generator test only)",
+      "kind": "model",
+      "commit": "2fe192450127e6a83f7441aef6e3ca586c338b77",
+      "bytes": 7644642041,
+      "fetched": "2026-12-02T01:27:25+00:00"
+    }
+  },
+  "derived": {
+    "detectrl_x.parquet": {
+      "path": "docs/detectrl_x.parquet",
+      "sha256": "af3e0d00c68d20ef538931acc294ff1f96052f3bd70538c02fb319eae0b0e32b",
+      "bytes": 64702098,
+      "rows": 62337,
+      "rows_by_label_attack": {
+        "0|none": 15600,
+        "1|llm_polishing": 15599,
+        "1|none": 15600,
+        "1|paraphrase_decoder": 15538
+      },
+      "rows_by_domain": {
+        "drlx:novel": 10400,
+        "drlx:seo": 10400,
+        "drlx:wiki": 10400,
+        "drlx:academic": 10400,
+        "drlx:webtext": 10397,
+        "drlx:news": 10340
+      }
+    },
+    "mage.parquet": {
+      "path": "docs/mage.parquet",
+      "sha256": "0abe1ffb58ee351032d9b05bf6ee202f67958e6d5b068dd3efd0045faef4462f",
+      "bytes": 9094239,
+      "rows": 15530,
+      "rows_by_label_attack": {
+        "0|none": 5011,
+        "0|paraphrase_gpt35": 1560,
+        "1|none": 8168,
+        "1|paraphrase_gpt35": 791
+      },
+      "rows_by_domain": {
+        "mage:sci_gen": 9359,
+        "mage:cnn": 800,
+        "mage:pubmed": 800,
+        "mage:imdb": 798,
+        "mage:dialogsum": 684,
+        "mage:xsum": 298,
+        "mage:squad": 284,
+        "mage:wp": 283,
+        "mage:cmv": 277,
+        "mage:tldr": 269,
+        "mage:eli5": 260,
+        "mage:yelp": 255,
+        "mage:roct": 226,
+        "mage:cnn_human_para": 200,
+        "mage:dialogsum_human_para": 200,
+        "mage:pubmed_human_para": 200,
+        "mage:imdb_human_para": 199,
+        "mage:hswag": 138
+      }
+    },
+    "pes2o.parquet": {
+      "path": "docs/pes2o.parquet",
+      "sha256": "37e7f571e8715df3d8a068cafa4f0ee474c0bea4bf8631e49a8e9bf7fd8bfbdf",
+      "bytes": 45871309,
+      "rows": 4000,
+      "rows_by_label_attack": {
+        "0|none": 4000
+      },
+      "rows_by_domain": {
+        "pes2o:environmental_science": 194,
+        "pes2o:medicine": 180,
+        "pes2o:political_science": 180,
+        "pes2o:economics": 179,
+        "pes2o:education": 178,
+        "pes2o:art": 178,
+        "pes2o:computer_science": 177,
+        "pes2o:agricultural_and_food_sciences": 177,
+        "pes2o:engineering": 176,
+        "pes2o:biology": 175,
+        "pes2o:history": 175,
+        "pes2o:physics": 174,
+        "pes2o:geology": 173,
+        "pes2o:materials_science": 173,
+        "pes2o:chemistry": 172,
+        "pes2o:law": 172,
+        "pes2o:linguistics": 170,
+        "pes2o:psychology": 169,
+        "pes2o:business": 167,
+        "pes2o:sociology": 167,
+        "pes2o:mathematics": 165,
+        "pes2o:philosophy": 161,
+        "pes2o:unknown": 85,
+        "pes2o:geography": 83
+      }
+    },
+    "pes2o_meta.parquet": {
+      "path": "docs/pes2o_meta.parquet",
+      "sha256": "3e3527a1856fbf1f014203fe300027ee3a98b16d0bb540d7299f71c6d50c7ada",
+      "bytes": 65203,
+      "rows": 4000
+    },
+    "raid.parquet": {
+      "path": "docs/raid.parquet",
+      "sha256": "1ede467e93d4253a09bd916577204616dec7eac93d09c3a7c16afc4963f12778",
+      "bytes": 30895315,
+      "rows": 63181,
+      "rows_by_label_attack": {
+        "0|article_deletion": 1766,
+        "0|homoglyph": 1766,
+        "0|none": 1766,
+        "0|paraphrase": 1765,
+        "0|perplexity_misspelling": 1766,
+        "0|synonym": 1766,
+        "0|upper_lower": 1766,
+        "0|whitespace": 1766,
+        "0|zero_width_space": 1766,
+        "1|article_deletion": 3501,
+        "1|homoglyph": 3500,
+        "1|none": 19275,
+        "1|paraphrase": 3485,
+        "1|perplexity_misspelling": 3503,
+        "1|synonym": 3506,
+        "1|upper_lower": 3501,
+        "1|whitespace": 3503,
+        "1|zero_width_space": 3514
+      },
+      "rows_by_domain": {
+        "arxiv_abstracts": 63181
+      }
+    },
+    "theses_fr.parquet": {
+      "path": "docs/theses_fr.parquet",
+      "sha256": "e6d584c84ab86f51ede5fba8ab597673c97996cbea4d9ecea9c125920c678392",
+      "bytes": 1989457,
+      "rows": 3000,
+      "rows_by_label_attack": {
+        "0|none": 3000
+      },
+      "rows_by_domain": {
+        "thesis_abstracts": 3000
+      }
+    },
+    "theses_fr_meta.parquet": {
+      "path": "docs/theses_fr_meta.parquet",
+      "sha256": "56adf474138e5ab3dd563c226718fc2066b1bda2984761168c543d0daef347b8",
+      "bytes": 55445,
+      "rows": 3000
+    },
+    "localgen_qwen2.5-1.5b-instruct.parquet": {
+      "path": "raw/localgen_qwen2.5-1.5b-instruct.parquet",
+      "sha256": "9af09dd92e77cdada6fd1ec5bbb539d82cfb68d3a3e59347343af757dc5042b0",
+      "bytes": 136898,
+      "rows": 64,
+      "rows_by_domain": {
+        "pes2o:geology": 7,
+        "pes2o:sociology": 4,
+        "pes2o:computer_science": 4,
+        "pes2o:law": 4,
+        "pes2o:agricultural_and_food_sciences": 4,
+        "pes2o:business": 4,
+        "pes2o:history": 4,
+        "pes2o:physics": 3,
+        "pes2o:political_science": 3,
+        "pes2o:economics": 3,
+        "pes2o:engineering": 3,
+        "pes2o:materials_science": 2,
+        "pes2o:linguistics": 2,
+        "pes2o:mathematics": 2,
+        "pes2o:psychology": 2,
+        "pes2o:education": 2,
+        "pes2o:art": 2,
+        "pes2o:chemistry": 2,
+        "pes2o:unknown": 2,
+        "pes2o:medicine": 2,
+        "pes2o:geography": 1,
+        "pes2o:biology": 1,
+        "pes2o:environmental_science": 1
+      }
+    }
+  },
+  "skipped": [
+    {
+      "name": "M4GT-Bench",
+      "url": "https://github.com/mbzuai-nlp/M4GT-Bench",
+      "reason": "Not on the Hugging Face Hub (no dataset id found by search on 2026-12-01); distributed via GitHub/Google Drive. Not fetched."
+    },
+    {
+      "name": "DetectRL (NeurIPS 2024 D&B)",
+      "url": "https://github.com/NLP2CT/DetectRL",
+      "reason": "Not on the Hub; the same group's DetectRL-X (MIT, on the Hub) was used instead."
+    },
+    {
+      "name": "RAID train.csv / extra.csv (full)",
+      "url": "https://huggingface.co/datasets/liamdugan/raid",
+      "reason": "11.8 GB + 3.7 GB; only the 'abstracts' domain is academic. The Hub's parquet conversion files 0000-0002 (644 MB) contain every abstracts row."
+    },
+    {
+      "name": "RAID test.csv",
+      "url": "https://huggingface.co/datasets/liamdugan/raid",
+      "reason": "Unlabelled (leaderboard set); useless for calibration."
+    },
+    {
+      "name": "English PhD theses, full text",
+      "url": "",
+      "reason": "No openly licensed bulk corpus of English thesis full texts found on the Hub. bjoernp/nationalbibliothek_dissertations_german_cc0 is gated (manual approval) and German. Substitute: peS2o open-access full-text papers + English abstracts of French PhD theses (CC-BY-4.0)."
+    },
+    {
+      "name": "NicolaiSivesind/human-vs-machine",
+      "url": "https://huggingface.co/datasets/NicolaiSivesind/human-vs-machine",
+      "reason": "Gated (licence acceptance required). Skipped."
+    },
+    {
+      "name": "Ghostbuster data mirrors (e.g. TheItCrOw/Ghostbuster)",
+      "url": "https://huggingface.co/datasets/TheItCrOw/Ghostbuster",
+      "reason": "No licence stated on the Hub mirrors. Skipped."
+    },
+    {
+      "name": "allenai/peS2o (full, 308 GB)",
+      "url": "https://huggingface.co/datasets/allenai/peS2o",
+      "reason": "Too large; the Common Pile openly-licensed subset (2 shards, 1.27 GB) suffices."
+    }
+  ]
+}
