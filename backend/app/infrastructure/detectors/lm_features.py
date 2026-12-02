@@ -120,7 +120,8 @@ class LMFeaturesDetector:
     # --- maths ------------------------------------------------------------------
     def features(self, texts: Sequence[str]) -> list[dict[str, float]]:
         """Features per text; texts with fewer than two tokens get neutral values."""
-        counts = [len(self._tok(t, add_special_tokens=False)["input_ids"]) for t in texts]
+        counts = [len(self._tok(t, add_special_tokens=False, truncation=True,
+                                max_length=self.max_tokens)["input_ids"]) for t in texts]
         keep = [i for i, c in enumerate(counts) if c >= 2]
         neutral = {"log_likelihood": 0.0, "log_rank": 0.0, "entropy": 0.0,
                    "fastdetect_crit": 0.0, "n_tokens": 0.0}
@@ -177,4 +178,4 @@ class LMFeaturesDetector:
 
 def _default_raw_score(feats: dict[str, float]) -> float:
     # Used only if the calibration has no entry for this detector.
-    return 1.0 / (1.0 + math.exp(-1.6 * (feats["fastdetect_crit"] - 1.5)))
+    return 1.0 / (1.0 + math.exp(-1.6 * (feats["fastdetect_crit"] - 2.3)))

@@ -62,7 +62,8 @@ def main() -> None:
             run()
             times.append(time.perf_counter() - t)
         med = statistics.median(times)
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)  # macOS: bytes
+        unit = 1024**3 if sys.platform == "darwin" else 1024**2  # bytes on macOS, KiB on Linux
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / unit
         rows.append({"batch": bs, "total_s": round(med, 3),
                      "ms_per_window": round(1000 * med / len(texts), 1),
                      "windows_per_s": round(len(texts) / med, 1), "peak_rss_gb": round(rss, 2)})

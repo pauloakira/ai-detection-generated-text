@@ -102,7 +102,7 @@ class FullScanStrategy:
         n = len(windows)
         results: list[WindowScore] = []
         n_expensive = 0
-        chunk = max(scorer.batch_size * 2, 8)
+        chunk = scorer.batch_size  # one inference batch per streamed update
         yield Progress("scoring", 0, n)
         for i in range(0, n, chunk):
             part = windows[i:i + chunk]
@@ -142,7 +142,8 @@ class FullScanStrategy:
                 mean_score=round(sum(r.score for r in rs) / k, 4),
             ))
         notes = _notes(self.scorer, self.ctx)
-        if self.cascade and self.scorer.has_expensive:
+        if self.cascade and self.scorer.has_expensive \
+                and self.scorer.calibration.cascade_enabled:
             notes.append(f"Cascade: the full detector set ran on {n_expensive} of "
                          f"{len(results)} passages where the quick screen was unsure.")
         return DocumentReport(
@@ -233,8 +234,9 @@ class SampledEstimateStrategy:
         while len(sampled) < max_n:
             batch_no += 1
             if batch_no == 1:
-                # Seed every stratum (≥ 2 where possible) so its variance is estimable.
-                add = [min(2, len(strata_idx[k])) for k in keys]
+                # Seed every stratum once (its variance is shrunk toward 0.25 until
+                # more samples arrive), then fill the batch by Neyman allocation.
+                add = [min(1, len(strata_idx[k])) for k in keys]
                 extra = max(0, opt.batch_size - sum(add))
                 more = neyman_allocation([len(strata_idx[k]) for k in keys], add,
                                          self._spreads(keys, strata_idx, taken, sampled, f),
@@ -258,13 +260,16 @@ class SampledEstimateStrategy:
             # Score in random order: the SPRT below reads flags in this order, and a
             # document-ordered sequence (chapter by chapter) would bias it.
             rng.shuffle(picks)
-            exp = scorer.score_expensive([windows[i] for i in picks]) \
-                if scorer.has_expensive else [()] * len(picks)
-            for i, e in zip(picks, exp, strict=True):
-                ws = scorer.finalize(windows[i], cheap[i], e or None)
-                sampled[i] = ws
-                yield WindowResult(ws)
-            yield Progress("sampling", len(sampled), n)
+            # Stream each inference batch as soon as it is scored.
+            for j in range(0, len(picks), scorer.batch_size):
+                part = picks[j:j + scorer.batch_size]
+                exp = scorer.score_expensive([windows[i] for i in part]) \
+                    if scorer.has_expensive else [()] * len(part)
+                for i, e in zip(part, exp, strict=True):
+                    ws = scorer.finalize(windows[i], cheap[i], e or None)
+                    sampled[i] = ws
+                    yield WindowResult(ws)
+                yield Progress("sampling", len(sampled), n)
 
             est = rogan_gladen_interval(self._estimate(keys, strata_idx, taken, sampled, f),
                                         se, sp)

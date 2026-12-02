@@ -6,6 +6,16 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 1420
+    },
+    {
+      "name": "backend",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "MODELS_DIR=/Volumes/External SSD/_ai_data",
+        "backend/.venv/bin/python", "-m", "uvicorn", "app.main:app",
+        "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8756"
+      ],
+      "port": 8756
     }
   ]
 }

@@ -33,6 +33,23 @@ def test_windows_have_size_overlap_and_cover_everything() -> None:
         assert doc.text[w.start:w.end] == w.text
 
 
+def test_window_text_is_single_space_joined_words() -> None:
+    doc = Document(name="d", text="one two\n\nthree  four", chapters=(
+        Chapter(0, "c", 0, 20),))
+    (w,) = make_windows(doc, WindowConfig(), count_tokens=lambda t: 1)
+    assert w.text == "one two three four"
+    assert (w.start, w.end) == (0, 20)
+
+
+def test_window_starts_match_the_calibration_pipeline() -> None:
+    # Reference rule: starts 0, 350, 700, … while start + 400 < n, then n − 400.
+    for n, starts in [(401, [0, 1]), (750, [0, 350]), (1000, [0, 350, 600]),
+                      (1234, [0, 350, 700, 834])]:
+        ws = make_windows(_doc([n]), WindowConfig(), count_tokens=lambda t: 1)
+        assert [int(w.text.split()[0].split("_")[1]) for w in ws] == starts, n
+        assert all(w.word_count == 400 for w in ws)
+
+
 def test_windows_never_cross_chapters_and_skip_tiny_ones() -> None:
     doc = _doc([450, 10, 120])
     ws = make_windows(doc, WindowConfig(), count_tokens=lambda t: 1)

@@ -76,20 +76,22 @@ class OperatingPoint:
 
 
 # Default (uncalibrated) per-detector weights for the weighted-mean fallback.
-# The heuristic is weak; the published ModernBERT checkpoint scores even clearly
-# human prose high (out-of-domain), so it counts half until calibration exists.
-_DEFAULT_WEIGHTS = {"heuristic_baseline": 0.25, "modernbert": 0.5}
+# The dependency-free heuristic is weak evidence, so it counts a quarter.
+_DEFAULT_WEIGHTS = {"heuristic_baseline": 0.25}
 
-# Hand-set default for the GPT-2 feature detector: a logistic on the
-# Fast-DetectGPT analytic criterion only. Human prose under GPT-2 typically
-# sits near 0–1; sampled LLM text sits higher. NOT fitted on data.
+# Hand-set defaults, NOT fitted: one logistic per detector on a single feature,
+# centred between the means seen on a small academic sample (peS2o human vs
+# RAID/DetectRL AI windows, 2026-12-01). They make scores roughly comparable
+# across detectors until the calibration artifact replaces them.
+#   GPT-2: Fast-DetectGPT criterion — human academic ≈ 1.8, AI ≈ 3.0
+#   ModernBERT: logit of the published checkpoint — human ≈ 1.0, AI ≈ 3.7
+#   (the checkpoint scores even human academic prose high: out of domain)
 _DEFAULT_DETECTORS: dict[str, DetectorCalibration] = {
     "lm_features_gpt2": DetectorCalibration(
-        feature_names=("fastdetect_crit",),
-        mean=(1.5,),
-        std=(1.0,),
-        coef=(1.6,),
-        intercept=0.0,
+        feature_names=("fastdetect_crit",), mean=(2.3,), std=(1.0,), coef=(1.6,), intercept=0.0,
+    ),
+    "modernbert": DetectorCalibration(
+        feature_names=("logit",), mean=(2.4,), std=(1.0,), coef=(1.0,), intercept=0.0,
     ),
 }
 
@@ -103,8 +105,10 @@ class Calibration:
     fusion: FusionCalibration | None = None
     operating_points: tuple[OperatingPoint, ...] = ()
     # Cascade: a cheap score inside [low, high] is "unsure" → expensive detectors run.
-    cascade_low: float = 0.25
-    cascade_high: float = 0.75
+    # The default [0, 1] runs them everywhere: only a calibrated cheap screen may
+    # be trusted to skip windows (the uncalibrated heuristic misses AI text).
+    cascade_low: float = 0.0
+    cascade_high: float = 1.0
     error: str | None = None  # why a present artifact was rejected, if it was
 
     @staticmethod
@@ -121,6 +125,10 @@ class Calibration:
             ),
             error=error,
         )
+
+    @property
+    def cascade_enabled(self) -> bool:
+        return self.cascade_low > 0.0 or self.cascade_high < 1.0
 
     @property
     def label(self) -> str:

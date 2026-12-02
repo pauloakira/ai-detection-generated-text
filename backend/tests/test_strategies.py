@@ -61,14 +61,25 @@ def test_cascade_skips_expensive_detectors_where_the_screen_is_confident() -> No
     ws = _windows(doc)
     exp = FakeExpensive()
     # Screen is confident on human windows (0.05), unsure on AI ones (0.5).
+    cal = Calibration(version="t", calibrated=True, cascade_low=0.25, cascade_high=0.75,
+                      operating_points=(OperatingPoint(0.01, 0.6, 0.9, 0.95),))
     scorer = WindowScorer([FakeCheap(score_for_ai=0.5, score_for_human=0.05)], [exp],
-                          Calibration.default(), batch_size=8)
+                          cal, batch_size=8)
     windows, (report,), _ = _split(list(FullScanStrategy(scorer, CTX).run(doc, ws)))
     assert exp.seen == 4
     assert report.n_expensive == 4
     stages = {w.window.index: w.stage for w in windows}
     assert sorted(stages.values()).count("cheap") == 4
-    assert report.ai_share.estimate == pytest.approx(0.5)
+    assert report.ai_share_observed.estimate == pytest.approx(0.5)
+
+
+def test_uncalibrated_cascade_runs_expensive_detectors_everywhere() -> None:
+    doc = make_doc([(4, 4)])
+    exp = FakeExpensive()
+    scorer = WindowScorer([FakeCheap(score_for_ai=0.5, score_for_human=0.01)], [exp],
+                          Calibration.default())
+    list(FullScanStrategy(scorer, CTX).run(doc, _windows(doc)))
+    assert exp.seen == 8  # the uncalibrated screen is never trusted to skip
 
 
 def test_full_scan_applies_rogan_gladen_when_calibrated() -> None:

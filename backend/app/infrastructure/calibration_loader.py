@@ -108,6 +108,6 @@ def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Ca
         detectors=detectors,
         fusion=fusion,
         operating_points=ops,
-        cascade_low=float(cascade.get("low", 0.25)),
-        cascade_high=float(cascade.get("high", 0.75)),
+        cascade_low=float(cascade.get("low", 0.0)),  # absent → heavy models everywhere
+        cascade_high=float(cascade.get("high", 1.0)),
     )

@@ -204,9 +204,8 @@ across runtimes: perplexity to 3–4 decimals, ModernBERT probabilities to 4.
   default, so using it would mean porting the model.
 - **Rust's real wins are cold start and size**, not throughput. Cold start matters once per
   app launch. A warm sidecar that loads models in the background at launch hides most of it.
-- **The bigger throughput lever is batching**, not language. Scoring 8–16 windows per forward
-  pass on MPS should beat any per-window gain above. That is unmeasured; it is the next
-  benchmark when the windowing code exists.
+- **Batching helps, but less than hoped** (measured in §9): 1.3× on MPS and 1.4× on CPU
+  going from 1 to 32 windows per forward pass. It does not change the runtime decision.
 
 **Revisit when:** candle gains a GPT-2 implementation, or fixes ModernBERT in f16, or the
 Phase-3 7B models make cold start and RAM dominate. The `Detector` port makes a Rust/candle
@@ -243,3 +242,57 @@ memory pressure evicts it.
   Paths must be quoted, because "External SSD" contains a space.
 - If the drive is missing, the app falls back to the Lite tier and says so.
 - Load models at launch in the background, so the first analysis doesn't pay the cold read.
+
+---
+
+## 9. Batch size vs latency — GPT-2 feature detector (2026-12-01)
+
+**Question.** How much does scoring several ~400-word windows per forward pass speed up the
+`LMFeaturesDetector`, and what does it cost in memory?
+
+**Setup.** M3 Max, PyTorch 2.15 / transformers 5.25, the app's own
+`LMFeaturesDetector.analyze_batch` (all four features, vocabulary-sized tensors computed in
+chunks of 1 024 token positions). Input: 32 windows of 400 words cut from `docs/*.md`, each
+truncated to 512 tokens. Median of 3 timed runs after one warm-up per batch size; model files
+in the page cache. Script: `backend/scripts/bench_batch.py`.
+
+| Batch | MPS fp16, ms/window | MPS windows/s | CPU fp32, ms/window | CPU windows/s | CPU peak RSS* |
+|---|---|---|---|---|---|
+| 1 | 34.8 | 28.8 | 118.7 | 8.4 | 1.7 GB |
+| 2 | 31.7 | 31.5 | 94.9 | 10.5 | 3.1 GB |
+| 4 | 29.1 | 34.3 | 91.8 | 10.9 | 3.8 GB |
+| 8 | 28.3 | 35.3 | 90.4 | 11.1 | 4.2 GB |
+| 16 | 27.3 | 36.6 | 87.8 | 11.4 | 5.2 GB |
+| 32 | 26.7 | 37.4 | 86.7 | 11.5 | 6.1 GB |
+
+\* Peak resident memory of the whole process, cumulative over the run (it never goes
+down), so each row is an upper bound for that batch size. MPS peak RSS stayed at 1.1 GB
+(GPU memory is not counted in RSS).
+
+**What the numbers say**
+
+- Batching gains are modest: **1.30× on MPS** and **1.37× on CPU** from batch 1 to 32;
+  most of it is reached by batch 4–8. A single 512-token window already keeps the GPU busy.
+- On CPU, memory grows with batch size (fp32 activations), for a 4 % gain past batch 4.
+- **Default: `INFERENCE_BATCH=8`.** On a CPU-only machine with ≤ 8 GB RAM, use 4.
+- Per-window cost at 512 tokens is ~28 ms MPS / ~90 ms CPU, a little above §3/§8's
+  23 / 72 ms because those inputs were ~320 tokens.
+- One-off cold load of GPT-2 from the external SSD (USB 2.0) took 43 s on MPS and 17 s on CPU
+  (page cache warm for the second run). The app loads models in a background thread at
+  startup, answers on the Lite tier meanwhile, and `/models/status` reports progress.
+
+**End-to-end, real documents** (same machine, MPS, both GPT-2 and ModernBERT on every
+window, uncalibrated defaults; DOCX assembled from peS2o human papers and RAID/DetectRL AI
+text, 40 k words, 8 chapters, 122 windows):
+
+| Mode | Windows fully scored | Wall time | Result |
+|---|---|---|---|
+| Full scan | 122 / 122 | 13.6 s | 20.5 % flagged, 32.8 % uncertain |
+| Quick estimate (target ±5 %) | 91 / 122 | 9.7 s | 20.0 % ± 4.1 % flagged, 37 % uncertain |
+
+The quick estimate saves little on a 122-window document because the interval only narrows
+to ±5 % after most windows are sampled. On a full thesis (~340 windows) the same target needs
+a smaller share; the saving grows with document length. Throughput end to end (~110 ms per
+window for both models plus tokenisation and the heuristic) is below the sum of the
+per-model numbers above; profiling that is a follow-up.
+

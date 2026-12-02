@@ -1,11 +1,13 @@
 """EncoderDetector — fine-tuned ModernBERT classifier
 (`GeorgeDrayson/modernbert-ai-detection`). Ensemble member, never solo.
 
-Raw output: softmax(logits)[AI class]; exposed to calibration as feature `prob`.
+Raw output: softmax(logits)[AI class]; exposed to calibration as features `prob`
+and `logit` (= log(prob / (1 − prob))).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -81,12 +83,16 @@ class EncoderDetector:
             logits = self._model(**enc).logits.float()
             probs = torch.softmax(logits, dim=-1)[:, AI_CLASS].cpu().tolist()
         cal = self._calibration()
-        return [
-            Signal(detector=NAME, version=VERSION,
-                   score=round(cal.detector_probability(NAME, p, {"prob": p}), 4),
-                   features=(("prob", round(p, 5)),))
-            for p in probs
-        ]
+        out = []
+        for p in probs:
+            q = min(max(p, 1e-6), 1 - 1e-6)
+            feats = {"prob": p, "logit": math.log(q / (1 - q))}
+            out.append(Signal(
+                detector=NAME, version=VERSION,
+                score=round(cal.detector_probability(NAME, p, feats), 4),
+                features=tuple((k, round(v, 5)) for k, v in feats.items()),
+            ))
+        return out
 
     def info(self) -> ModelInfo:
         return ModelInfo(

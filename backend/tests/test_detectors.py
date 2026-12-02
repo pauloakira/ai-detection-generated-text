@@ -88,8 +88,8 @@ def test_lm_signals_carry_features_and_calibrated_score() -> None:
     (sig,) = det.analyze_batch(["Some text to score here."])
     feats = dict(sig.features)
     assert set(feats) >= {"log_likelihood", "log_rank", "entropy", "fastdetect_crit"}
-    # Default calibration: σ(1.6·(crit − 1.5))
-    expected = 1 / (1 + math.exp(-1.6 * (feats["fastdetect_crit"] - 1.5)))
+    # Default calibration: σ(1.6·(crit − 2.3))
+    expected = 1 / (1 + math.exp(-1.6 * (feats["fastdetect_crit"] - 2.3)))
     assert sig.score == pytest.approx(expected, abs=1e-3)
     empty = det.features(["", "x"])
     assert empty[0]["n_tokens"] == 0 and empty[1]["n_tokens"] == 0

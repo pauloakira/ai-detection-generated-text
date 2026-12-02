@@ -38,7 +38,7 @@ def make_windows(
         if n == 0 or (n < cfg.min_words and len(chapters) > 1):
             continue
         def tokens(s: int, e: int, spans: list[tuple[int, int]] = spans) -> int:
-            return count_tokens(doc.text[spans[s][0]: spans[e - 1][1]])
+            return count_tokens(" ".join(doc.text[spans[s][0]: spans[e - 1][1]].split()))
 
         for s, e in _chapter_windows(n, cfg, tokens):
             start, end = spans[s][0], spans[e - 1][1]
@@ -48,7 +48,9 @@ def make_windows(
                 chapter_title=ch.title,
                 start=start,
                 end=end,
-                text=doc.text[start:end],
+                # Words re-joined by single spaces: identical to the calibration
+                # pipeline's window text (no paragraph breaks inside a window).
+                text=" ".join(doc.text[start:end].split()),
                 word_count=e - s,
             ))
     return windows
