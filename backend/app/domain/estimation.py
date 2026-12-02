@@ -9,7 +9,8 @@ Estimator — prediction-powered inference (PPI, Angelopoulos et al. 2023) in it
 finite-population, stratified form. Within stratum h (N_h windows, n_h sampled):
 
     θ̂_h  = mean(f over all N_h) + mean(y − f over the n_h sampled)
-    V̂_h  = s²_r,h / n_h · (1 − n_h / N_h)           (finite-population correction)
+    V̂_h  = s̃²_r,h / n_h · (1 − n_h / N_h)           (finite-population correction)
+    (s̃² = residual variance shrunk toward 0.25, see PSEUDO_N)
     θ̂    = Σ_h W_h θ̂_h,   V̂ = Σ_h W_h² V̂_h,    W_h = N_h / N
 
 The first term has no sampling error because f is known for every window; the
@@ -24,9 +25,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 Z95 = 1.959963984540054
-# Residuals r = y − f lie in [−1, 1]; with fewer than two samples we cannot
-# estimate their variance, so we use this conservative stand-in.
+# Residuals r = y − f lie in [−1, 1]. Small strata often show identical samples
+# (all 0 or all 1), whose naive variance of 0 would make the interval falsely
+# certain. The variance is therefore shrunk toward the Bernoulli worst case 0.25
+# with PSEUDO_N pseudo-observations: s̃² = (Σ(r − r̄)² + PSEUDO_N·0.25)/(n − 1 + PSEUDO_N).
 _UNKNOWN_VARIANCE = 0.25
+PSEUDO_N = 4
 
 
 @dataclass(frozen=True)
@@ -61,11 +65,13 @@ def _mean(xs: Sequence[float]) -> float:
     return sum(xs) / len(xs) if xs else 0.0
 
 
-def _sample_variance(xs: Sequence[float]) -> float:
-    if len(xs) < 2:
+def residual_variance(xs: Sequence[float]) -> float:
+    """Shrunk sample variance of residuals (see PSEUDO_N)."""
+    if not xs:
         return _UNKNOWN_VARIANCE
     m = _mean(xs)
-    return sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
+    ss = sum((x - m) ** 2 for x in xs)
+    return (ss + PSEUDO_N * _UNKNOWN_VARIANCE) / (len(xs) - 1 + PSEUDO_N)
 
 
 def stratum_estimate(s: Stratum) -> tuple[float, float]:
@@ -77,7 +83,7 @@ def stratum_estimate(s: Stratum) -> tuple[float, float]:
     if s.n == 0:
         return min(1.0, max(0.0, theta)), _UNKNOWN_VARIANCE
     fpc = 1.0 - s.n / s.size
-    var = _sample_variance(residuals) / s.n * max(fpc, 0.0)
+    var = residual_variance(residuals) / s.n * max(fpc, 0.0)
     return theta, var
 
 

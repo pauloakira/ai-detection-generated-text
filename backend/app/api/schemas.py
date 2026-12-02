@@ -59,3 +59,22 @@ class ModelOut(BaseModel):
     version: str
     description: str
     loaded: bool
+    status: str = "ready"  # ready | loading | not_loaded | unavailable | failed
+    cost: str = "cheap"  # cheap (every window) | expensive (cascaded)
+    detail: str = ""
+
+
+class CalibrationOut(BaseModel):
+    version: str
+    calibrated: bool
+    error: str | None = None
+
+
+class SystemStatusOut(BaseModel):
+    tier: str  # lite | standard
+    loading: bool  # heavy models still loading in the background
+    models_dir: str
+    models_dir_available: bool
+    device: str
+    calibration: CalibrationOut
+    models: list[ModelOut]
