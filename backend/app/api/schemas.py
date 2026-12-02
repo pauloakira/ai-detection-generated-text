@@ -40,7 +40,7 @@ class VerdictOut(BaseModel):
     elapsed_ms: int
 
     @classmethod
-    def from_domain(cls, result: AnalysisResult) -> "VerdictOut":
+    def from_domain(cls, result: AnalysisResult) -> VerdictOut:
         return cls(
             verdict=result.verdict.value,
             score=result.score,

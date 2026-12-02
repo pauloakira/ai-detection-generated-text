@@ -8,10 +8,10 @@ and pass across layers without defensive copying.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class Verdict(str, Enum):
+class Verdict(StrEnum):
     """The classification outcome. `UNCERTAIN` is first-class, not a fallback:
     detectors generalize poorly across unseen models and are brittle to
     paraphrasing, so an honest "we don't know" is a valid answer."""
@@ -21,7 +21,7 @@ class Verdict(str, Enum):
     UNCERTAIN = "uncertain"
 
 
-class Confidence(str, Enum):
+class Confidence(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -38,6 +38,9 @@ class Signal:
     version: str
     score: float
     weight: float = 1.0
+    # Raw per-detector features (e.g. log-likelihood, Fast-DetectGPT criterion),
+    # kept as name/value pairs so the value object stays hashable and frozen.
+    features: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,12 @@ class ModelInfo:
     version: str
     description: str
     loaded: bool = True
+    # Lifecycle of heavy detectors that load in the background:
+    # "ready" | "loading" | "not_loaded" | "unavailable" | "failed".
+    status: str = "ready"
+    # "cheap" detectors run on every window; "expensive" ones are cascaded.
+    cost: str = "cheap"
+    detail: str = ""
 
 
 @dataclass(frozen=True)

@@ -8,8 +8,10 @@ docs/research-software_engineer.md). No router, service, or UI change.
 
 from __future__ import annotations
 
-from typing import Protocol, Sequence, runtime_checkable
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
+from app.domain.document import Document
 from app.domain.models import Confidence, ModelInfo, Signal, Verdict
 
 
@@ -24,6 +26,28 @@ class Detector(Protocol):
     def info(self) -> ModelInfo:
         """Advertise name/version/description for GET /models."""
         ...
+
+
+@runtime_checkable
+class BatchDetector(Detector, Protocol):
+    """A detector that scores several texts per call (one forward pass on a GPU).
+    Heavy model adapters implement this; the cascade batches unsure windows."""
+
+    def analyze_batch(self, texts: Sequence[str]) -> list[Signal]: ...
+
+    def ready(self) -> bool:
+        """True once weights are loaded and the detector can be called."""
+        ...
+
+
+class TextExtractor(Protocol):
+    """Turns an uploaded file into a normalised `Document` (infrastructure)."""
+
+    def extract(self, data: bytes, filename: str) -> Document: ...
+
+
+class TokenCounter(Protocol):
+    def __call__(self, text: str) -> int: ...
 
 
 # --- Pure ensembling rules (no side effects; trivially unit-testable) ---------

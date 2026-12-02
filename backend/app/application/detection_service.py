@@ -10,7 +10,7 @@ It depends only on the Domain — never on FastAPI or any concrete detector.
 from __future__ import annotations
 
 import time
-from typing import Sequence
+from collections.abc import Sequence
 
 from app.domain.models import AnalysisResult, ModelInfo, Signal
 from app.domain.ports import Detector, fuse

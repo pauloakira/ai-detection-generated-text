@@ -1,0 +1,113 @@
+"""Load `<MODELS_DIR>/calibration/<version>/calibration.json` into the domain
+`Calibration`. Never raises: a missing file yields the documented defaults
+(`calibrated=False`), and a malformed one yields the defaults plus `error`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from app.domain.calibration import (
+    Calibration,
+    DetectorCalibration,
+    FusionCalibration,
+    OperatingPoint,
+)
+from app.domain.document import WindowConfig
+from app.infrastructure.models_repo import ModelRepository
+
+log = logging.getLogger(__name__)
+
+
+def load_calibration(repo: ModelRepository, version: str | None = None) -> Calibration:
+    path = repo.calibration_file(version)
+    if path is None:
+        return Calibration.default()
+    try:
+        return parse_calibration(json.loads(path.read_text()), base_dir=path.parent)
+    except Exception as e:  # noqa: BLE001 — bad artifact must not take the app down
+        log.warning("Ignoring calibration %s: %s", path, e)
+        return Calibration.default(error=f"{path.parent.name}: {e}")
+
+
+def _flat(x: Any) -> list[float]:
+    if isinstance(x, (int, float)):
+        return [float(x)]
+    out: list[float] = []
+    for v in x:
+        out.extend(_flat(v) if isinstance(v, Sequence) else [float(v)])
+    return out
+
+
+def _scalar(x: Any) -> float:
+    v = _flat(x)
+    if len(v) != 1:
+        raise ValueError(f"expected a scalar intercept, got {x!r}")
+    return v[0]
+
+
+def _detector(raw: Mapping[str, Any], base_dir: Path) -> DetectorCalibration:
+    if raw.get("joblib_path"):
+        p = Path(raw["joblib_path"])
+        return DetectorCalibration((), (), (), (), 0.0,
+                                   joblib_path=str(p if p.is_absolute() else base_dir / p))
+    names = tuple(str(n) for n in raw["features"])
+    scaler = raw.get("scaler", {})
+    mean = tuple(_flat(scaler.get("mean", [0.0] * len(names))))
+    std = tuple(_flat(scaler.get("std", scaler.get("scale", [1.0] * len(names)))))
+    logistic = raw.get("logistic", raw)
+    coef = tuple(_flat(logistic["coef"]))
+    if not (len(names) == len(mean) == len(std) == len(coef)):
+        raise ValueError("features, scaler mean/std and coef lengths differ")
+    return DetectorCalibration(names, mean, std, coef, _scalar(logistic["intercept"]))
+
+
+def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Calibration:
+    version = str(data["version"])
+    w = data.get("window") or {}
+    window = WindowConfig(
+        words=int(w.get("words", 400)),
+        overlap=int(w.get("overlap", 50)),
+        max_tokens=int(w.get("max_tokens", 512)),
+    )
+    detectors = {
+        name: _detector(raw, base_dir) for name, raw in (data.get("detectors") or {}).items()
+    }
+    fusion = None
+    if f := data.get("fusion"):
+        names = tuple(f["detectors"])
+        coef = tuple(_flat(f["coef"]))
+        if len(names) != len(coef):
+            raise ValueError("fusion detectors and coef lengths differ")
+        fusion = FusionCalibration(names, coef, _scalar(f["intercept"]))
+    ops = tuple(
+        OperatingPoint(
+            target_fpr=float(o["target_fpr"]),
+            threshold=float(o["threshold"]),
+            sensitivity=float(o["sensitivity"]),
+            specificity=float(o["specificity"]),
+            n_human=int(o.get("n_human", 0)),
+            n_ai=int(o.get("n_ai", 0)),
+        )
+        for o in data.get("operating_points") or []
+    )
+    if not ops:
+        raise ValueError("operating_points is empty")
+    for o in ops:
+        if o.sensitivity + o.specificity <= 1.0:
+            raise ValueError(f"operating point at FPR {o.target_fpr} has Se + Sp <= 1")
+    cascade = data.get("cascade") or {}
+    return Calibration(
+        version=version,
+        calibrated=True,
+        window=window,
+        detectors=detectors,
+        fusion=fusion,
+        operating_points=ops,
+        cascade_low=float(cascade.get("low", 0.25)),
+        cascade_high=float(cascade.get("high", 0.75)),
+    )
