@@ -105,7 +105,7 @@ def main() -> None:
     if a.list:
         for m in call(f"{base}/models", key)["data"]:
             arch = m.get("architecture") or {}
-            if arch.get("output_modalities") in (None, ["text"]):
+            if (arch.get("output_modalities") or ["text"])[0] == "text":
                 print(m["id"], m.get("owned_by", ""), json.dumps(m.get("pricing")))
         return
     if a.balance:
