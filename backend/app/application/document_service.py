@@ -8,6 +8,7 @@ concrete model.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from typing import Protocol
 
 from app.application.report import Event
@@ -66,10 +67,23 @@ class DocumentAnalysisService:
             raise ValueError(f"mode must be one of {MODES}")
         # Snapshot detectors and calibration once: models finishing their load
         # mid-run must not change the rules half-way through a document.
+        cheap = list(self.provider.cheap_detectors())
+        expensive = list(self.provider.expensive_ready())
+        calibration = self.provider.calibration()
+        missing = calibration.missing_detectors([d.info().name for d in (*cheap, *expensive)])
+        if missing:
+            # The thresholds were fitted on the full fusion and mean nothing without it.
+            fitted = set(calibration.detectors) - {d.info().name for d in expensive}
+            cheap = [d for d in cheap if d.info().name not in fitted]
+            calibration = replace(
+                Calibration.default(error=f"{calibration.version} not applied: "
+                                          f"{', '.join(missing)} not available"),
+                window=calibration.window,
+            )
         scorer = WindowScorer(
-            cheap=self.provider.cheap_detectors(),
-            expensive=self.provider.expensive_ready(),
-            calibration=self.provider.calibration(),
+            cheap=cheap,
+            expensive=expensive,
+            calibration=calibration,
             batch_size=self.batch_size,
         )
         ctx = RunContext(tier=self.provider.tier())

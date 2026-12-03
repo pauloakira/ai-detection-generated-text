@@ -81,13 +81,30 @@ def heading_level(line: str) -> int | None:
     if _NUMBERED_L2.match(s):
         return 2
     m = _NUMBERED_L1.match(s)
-    if m and int(m.group(1)) <= 30 and not _looks_numeric(m.group(2)):
+    if m and int(m.group(1)) <= 30 and _is_title_like(m.group(2)):
         return 1
     if _KNOWN_TITLES.match(s):
         return 1
-    if _ALLCAPS.match(s) and len(words) <= 8:
+    if _ALLCAPS.match(s) and len(words) <= 8 and any(len(w) >= 4 for w in words):
         return 1
     return None
+
+
+def is_known_title(line: str) -> bool:
+    return bool(_KNOWN_TITLES.match(line.strip()) or _FRONT_TITLES.match(line.strip()))
+
+
+def _is_title_like(s: str) -> bool:
+    """Reject numbered list items ("2. Zero-mean condition: …"), formulas and contents
+    lines ("11 Conclusions and future work 187") that look like numbered titles."""
+    if s.rstrip().endswith(":") or _looks_numeric(s) or re.search(r"\s\d{1,4}$", s):
+        return False
+    if re.search(r":\s+\S+(\s+\S+){7,}", s):
+        return False
+    letters = sum(c.isalpha() for c in s)
+    plain = sum(c.isalpha() and c.isascii() for c in s)
+    odd = sum(not (c.isalnum() or c.isspace() or c in "-,:'’&()/") for c in s)
+    return odd <= 1 and (letters == 0 or plain >= 0.5 * letters)
 
 
 def _looks_numeric(s: str) -> bool:

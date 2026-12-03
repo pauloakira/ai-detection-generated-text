@@ -6,16 +6,13 @@
 * DOCX      — python-docx; paragraph styles (Title, Heading N, Caption, Quote,
               Bibliography, TOC N) decide the block kind; tables and display
               equations are dropped; falls back to text patterns without styles.
-* PDF       — pypdf text extraction in layout mode; running headers/footers and
-              page numbers removed, hyphenation repaired, indented blocks treated
-              as quotes/equations, headings by pattern.
+* PDF       — see pdf_reader.py (fonts, positions and the PDF outline).
 """
 
 from __future__ import annotations
 
 import io
 import re
-from collections import Counter
 
 from app.infrastructure.ingestion.blocks import (
     CAPTION,
@@ -31,6 +28,7 @@ from app.infrastructure.ingestion.blocks import (
     heading_level,
     plain_blocks,
 )
+from app.infrastructure.ingestion.pdf_reader import read_pdf_blocks
 
 
 class UnsupportedFormat(ValueError):
@@ -206,123 +204,11 @@ def read_docx(data: bytes) -> list[Block]:
 
 # --- PDF ------------------------------------------------------------------------
 
-_PAGE_NO = re.compile(r"^\s*(page\s+)?[\divxlc]+(\s+of\s+\d+)?\s*$", re.I)
-_DIGITS = re.compile(r"\d+")
-
-
 def read_pdf(data: bytes) -> list[Block]:
     try:
-        from pypdf import PdfReader
+        return read_pdf_blocks(data)
     except ImportError as e:  # pragma: no cover - dependency is declared
         raise UnsupportedFormat("PDF support needs pypdf") from e
-
-    reader = PdfReader(io.BytesIO(data))
-    pages: list[list[str]] = []
-    for page in reader.pages:
-        try:
-            raw = page.extract_text(extraction_mode="layout") or ""
-        except Exception:  # noqa: BLE001 - fall back to the plain extractor
-            raw = page.extract_text() or ""
-        pages.append([ln.rstrip() for ln in raw.split("\n")])
-
-    _strip_running_lines(pages)
-    lines: list[str] = []
-    for pg in pages:
-        # Trim blank edges per page, keep a blank line between pages.
-        while pg and not pg[0].strip():
-            pg.pop(0)
-        while pg and not pg[-1].strip():
-            pg.pop()
-        if lines and pg and lines[-1] == "" and len(lines) > 1 and not _ends_sentence(lines[-2]) \
-                and pg[0].strip()[:1].islower():
-            lines.pop()  # paragraph continues across the page break
-        lines.extend(pg)
-        lines.append("")
-
-    indents = [len(ln) - len(ln.lstrip()) for ln in lines if ln.strip()]
-    margin = Counter(indents).most_common(1)[0][0] if indents else 0
-    widths = sorted(len(ln.strip()) for ln in lines if ln.strip())
-    full_width = widths[int(len(widths) * 0.8)] if widths else 80
-
-    blocks: list[Block] = []
-    para: list[str] = []
-    indented: list[bool] = []
-
-    def flush() -> None:
-        nonlocal para, indented
-        if para:
-            text = _join_lines(para)
-            if all(indented) and len(para) >= 1:
-                kind = EQUATION if _mathy(text) or len(text.split()) <= 6 else QUOTE
-                blocks.append(Block(kind, text))
-            else:
-                blocks.append(Block(PARAGRAPH, text))
-        para, indented = [], []
-
-    for ln in lines:
-        s = ln.strip()
-        if not s:
-            flush()
-            continue
-        indent = len(ln) - len(ln.lstrip())
-        lvl = heading_level(s)
-        if lvl is not None and (not para or _ends_sentence(para[-1])):
-            flush()
-            blocks.append(Block(HEADING, s, lvl))
-            continue
-        is_indented = indent >= margin + 4
-        if para and indented and indented[-1] != is_indented and (
-            is_indented or _ends_sentence(para[-1])
-        ):
-            flush()
-        para.append(s)
-        indented.append(is_indented)
-        if _ends_sentence(s) and len(s) < 0.75 * full_width:
-            flush()  # short last line of a paragraph
-    flush()
-    return blocks
-
-
-def _strip_running_lines(pages: list[list[str]]) -> None:
-    """Remove page numbers and lines repeated at the top/bottom of many pages."""
-    if not pages:
-        return
-    edge: Counter[str] = Counter()
-    for pg in pages:
-        content = [ln for ln in pg if ln.strip()]
-        for ln in content[:2] + content[-2:]:
-            edge[_DIGITS.sub("#", ln.strip().lower())] += 1
-    threshold = max(3, int(0.3 * len(pages)))
-    running = {k for k, v in edge.items() if v >= threshold}
-    for pg in pages:
-        idx = [i for i, ln in enumerate(pg) if ln.strip()]
-        edges = set(idx[:2] + idx[-2:])
-        for i in edges:
-            key = _DIGITS.sub("#", pg[i].strip().lower())
-            if key in running or _PAGE_NO.match(pg[i]):
-                pg[i] = ""
-
-
-def _join_lines(lines: list[str]) -> str:
-    out = ""
-    for ln in lines:
-        if not out:
-            out = ln
-        elif out.endswith("-") and len(out) > 1 and out[-2].isalpha() and ln[:1].islower():
-            out = out[:-1] + ln  # repair hyphenation across the line break
-        else:
-            out += " " + ln
-    return re.sub(r"\s+", " ", out)
-
-
-def _ends_sentence(s: str) -> bool:
-    return s.rstrip().endswith((".", "!", "?", ":", '."', ".'", ".)", "?\"", "!\""))
-
-
-def _mathy(s: str) -> bool:
-    letters = sum(c.isalpha() for c in s)
-    sym = sum(c in "=+-*/^_<>≤≥∑∫√∂∞±×÷∈⊂" for c in s)
-    return sym >= 2 and sym > 0.15 * max(letters, 1)
 
 
 READERS = {

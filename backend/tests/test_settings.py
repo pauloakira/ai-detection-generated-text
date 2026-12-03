@@ -33,4 +33,4 @@ def test_missing_models_dir_is_reported(tmp_path: Path) -> None:
     repo = ModelRepository(models_dir=tmp_path / "unplugged", artifacts_dir=tmp_path)
     assert not repo.available
     assert repo.hf_snapshot("openai-community/gpt2") is None
-    assert repo.calibration_file() is None
+    assert repo.calibration_files() == []

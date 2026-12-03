@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +25,21 @@ log = logging.getLogger(__name__)
 
 
 def load_calibration(repo: ModelRepository, version: str | None = None) -> Calibration:
-    path = repo.calibration_file(version)
-    if path is None:
-        return Calibration.default()
-    try:
-        return parse_calibration(json.loads(path.read_text()), base_dir=path.parent)
-    except Exception as e:  # noqa: BLE001 — bad artifact must not take the app down
-        log.warning("Ignoring calibration %s: %s", path, e)
-        return Calibration.default(error=f"{path.parent.name}: {e}")
+    loaded: list[tuple[str, str, Calibration]] = []
+    errors: list[str] = []
+    for path in repo.calibration_files(version):
+        try:
+            data = json.loads(path.read_text())
+            cal = parse_calibration(data, base_dir=path.parent)
+            loaded.append((str(data.get("created") or ""), path.parent.name, cal))
+        except Exception as e:  # noqa: BLE001 — bad artifact must not take the app down
+            log.warning("Ignoring calibration %s: %s", path, e)
+            errors.append(f"{path.parent.name}: {e}")
+    if not loaded:
+        return Calibration.default(error="; ".join(errors) or None)
+    # Newest by creation time: names do not sort ("pre-localgen" > "2026.12.0").
+    cal = max(loaded, key=lambda x: x[:2])[2]
+    return replace(cal, error="; ".join(errors) or None)
 
 
 def _flat(x: Any) -> list[float]:
@@ -101,6 +109,7 @@ def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Ca
         if o.sensitivity + o.specificity <= 1.0:
             raise ValueError(f"operating point at FPR {o.target_fpr} has Se + Sp <= 1")
     cascade = data.get("cascade") or {}
+    cascade_detector = cascade.get("detector")
     return Calibration(
         version=version,
         calibrated=True,
@@ -110,4 +119,5 @@ def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Ca
         operating_points=ops,
         cascade_low=float(cascade.get("low", 0.0)),  # absent → heavy models everywhere
         cascade_high=float(cascade.get("high", 1.0)),
+        cascade_detector=str(cascade_detector) if cascade_detector else None,
     )

@@ -65,6 +65,8 @@ class Band(StrEnum):
     LIKELY_AI = "likely_ai"
     UNCERTAIN = "uncertain"
     LIKELY_HUMAN = "likely_human"
+    # Mostly formula/table debris rather than prose: no score, left out of percentages.
+    NOT_SCORABLE = "not_scorable"
 
 
 @dataclass(frozen=True)

@@ -8,10 +8,10 @@ the ones the cheap stage is unsure about (the cascade).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.domain.calibration import Calibration, confidence_for
-from app.domain.document import Window, WindowScore
+from app.domain.document import Band, Window, WindowScore
 from app.domain.models import Signal
 from app.domain.ports import BatchDetector, Detector
 
@@ -53,14 +53,23 @@ class WindowScorer:
                 except Exception:  # noqa: BLE001 — a broken detector abstains
                     continue
             sigs = [s for s in sigs if s.weight > 0]
-            score = self.calibration.fuse({s.detector: s.score for s in sigs},
-                                          {s.detector: s.weight for s in sigs})
+            by_name = {s.detector: s.score for s in sigs}
+            screen = self.calibration.cascade_detector
+            score = by_name[screen] if screen in by_name else self.calibration.fuse(
+                by_name, {s.detector: s.weight for s in sigs})
             out.append(CheapResult(score=score, signals=tuple(sigs)))
         return out
 
     def unsure(self, cheap: CheapResult) -> bool:
         cal = self.calibration
-        return cal.cascade_low <= cheap.score <= cal.cascade_high
+        if cal.cascade_detector and all(s.detector != cal.cascade_detector
+                                        for s in cheap.signals):
+            return True  # the screen the band was fitted for did not run
+        return not self._confident(cheap.score)
+
+    def _confident(self, score: float) -> bool:
+        cal = self.calibration
+        return score < cal.cascade_low or (cal.cascade_high < 1.0 and score >= cal.cascade_high)
 
     def score_expensive(self, windows: Sequence[Window]) -> list[tuple[Signal, ...]]:
         """Batched expensive signals per window (empty tuple if all detectors fail)."""
@@ -73,8 +82,21 @@ class WindowScorer:
                 except Exception:  # noqa: BLE001 — abstain on failure
                     continue
                 for j, s in enumerate(sigs):
-                    per_window[i + j].append(s)
+                    per_window[i + j].append(self._recalibrate(s))
         return [tuple(s) for s in per_window]
+
+    def _recalibrate(self, s: Signal) -> Signal:
+        """Detectors map features with the loaded artifact; when this run falls back to
+        the defaults, map them again so scores and thresholds belong together."""
+        if self.calibration.calibrated or not s.features:
+            return s
+        p = self.calibration.detector_probability(s.detector, s.score, dict(s.features))
+        return replace(s, score=round(p, 4))
+
+    @staticmethod
+    def not_scorable(window: Window) -> WindowScore:
+        return WindowScore(window=window, score=0.0, cheap_score=0.0, band=Band.NOT_SCORABLE,
+                           confidence="low", stage="skipped")
 
     def finalize(
         self, window: Window, cheap: CheapResult, expensive: Sequence[Signal] | None
@@ -86,14 +108,19 @@ class WindowScorer:
             weights = {s.detector: s.weight for s in signals}
             score = cal.fuse(scores, weights)
             stage = "full"
+            band = cal.band(score)
         else:
             score = cheap.score
             stage = "cheap"
+            band = cal.band(score)
+            if cal.cascade_enabled and self._confident(score) and not self.unsure(cheap):
+                # The band is on the screen's own scale, not the fused one.
+                band = Band.LIKELY_HUMAN if score < cal.cascade_low else Band.LIKELY_AI
         return WindowScore(
             window=window,
             score=round(score, 4),
             cheap_score=round(cheap.score, 4),
-            band=cal.band(score),
+            band=band,
             confidence=confidence_for(score, cal.flag_threshold, [s.score for s in signals]),
             stage=stage,
             signals=tuple((s.detector, s.score) for s in signals),

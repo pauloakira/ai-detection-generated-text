@@ -26,7 +26,7 @@ from app.application.report import (
     Share,
     WindowResult,
 )
-from app.domain.document import Document, Window, WindowScore
+from app.domain.document import Band, Document, Window, WindowScore
 
 
 def frame(event: str, data: dict[str, Any]) -> str:
@@ -44,9 +44,11 @@ def share_json(s: Share) -> dict[str, Any]:
 
 def window_score_json(ws: WindowScore) -> dict[str, Any]:
     w = ws.window
+    scored = ws.band is not Band.NOT_SCORABLE
     return {
         "index": w.index, "chapter_index": w.chapter_index, "start": w.start, "end": w.end,
-        "score": ws.score, "cheap_score": ws.cheap_score, "band": ws.band.value,
+        "score": ws.score if scored else None,
+        "cheap_score": ws.cheap_score if scored else None, "band": ws.band.value,
         "confidence": ws.confidence, "stage": ws.stage, "signals": dict(ws.signals),
     }
 
@@ -68,6 +70,7 @@ def document_json(doc: Document, windows: list[Window], mode: str) -> dict[str, 
 
 def _chapter_json(c: ChapterSummary) -> dict[str, Any]:
     return {"index": c.index, "title": c.title, "n_windows": c.n_windows,
+            "n_not_scorable": c.n_not_scorable,
             "n_scored": c.n_scored, "ai_share": share_json(c.ai_share),
             "uncertain_share": share_json(c.uncertain_share), "mean_score": c.mean_score}
 
@@ -76,6 +79,8 @@ def report_json(r: DocumentReport) -> dict[str, Any]:
     return {
         "strategy": r.strategy,
         "n_windows": r.n_windows,
+        "n_not_scorable": r.n_not_scorable,
+        "not_scorable_share": _r(r.n_not_scorable / r.n_windows if r.n_windows else 0.0),
         "n_scored": r.n_scored,
         "n_expensive": r.n_expensive,
         "ai_share": share_json(r.ai_share),

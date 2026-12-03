@@ -37,6 +37,7 @@ class ChapterSummary:
     index: int
     title: str
     n_windows: int
+    n_not_scorable: int  # not prose; left out of the shares below
     n_scored: int  # windows with a score (all in full scan; sampled in quick mode)
     ai_share: Share
     uncertain_share: Share
@@ -47,6 +48,7 @@ class ChapterSummary:
 class DocumentReport:
     strategy: str  # "full_scan" | "sampled_estimate"
     n_windows: int
+    n_not_scorable: int  # not prose (formula/table debris); left out of every share
     n_scored: int  # windows with a final score
     n_expensive: int  # windows the expensive detectors ran on
     ai_share: Share  # corrected for detector error when calibrated

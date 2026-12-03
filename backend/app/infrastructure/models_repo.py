@@ -61,18 +61,13 @@ class ModelRepository:
                 return dirs[0]
         return None
 
-    def calibration_file(self, version: str | None = None) -> Path | None:
+    def calibration_files(self, version: str | None = None) -> list[Path]:
+        """Every available calibration.json (or just the pinned version's)."""
         if not self.calibration_dir.is_dir():
-            return None
-        if version:
-            f = self.calibration_dir / version / "calibration.json"
-            return f if f.is_file() else None
-        versions = sorted(
-            (p for p in self.calibration_dir.iterdir()
-             if (p / "calibration.json").is_file()),
-            key=lambda p: p.name,
-        )
-        return versions[-1] / "calibration.json" if versions else None
+            return []
+        names = [version] if version else [p.name for p in self.calibration_dir.iterdir()]
+        files = (self.calibration_dir / n / "calibration.json" for n in names)
+        return sorted(f for f in files if f.is_file())
 
     def configure_hf_env(self) -> None:
         """Point transformers at our cache and forbid network access."""

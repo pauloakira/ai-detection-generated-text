@@ -109,6 +109,7 @@ class Calibration:
     # be trusted to skip windows (the uncalibrated heuristic misses AI text).
     cascade_low: float = 0.0
     cascade_high: float = 1.0
+    cascade_detector: str | None = None  # whose score the band applies to (None = fused cheap)
     error: str | None = None  # why a present artifact was rejected, if it was
 
     @staticmethod
@@ -125,6 +126,12 @@ class Calibration:
             ),
             error=error,
         )
+
+    def missing_detectors(self, available: Sequence[str]) -> tuple[str, ...]:
+        """Detectors the fitted fusion needs but that cannot run right now."""
+        if not self.calibrated or self.fusion is None:
+            return ()
+        return tuple(d for d in self.fusion.detectors if d not in available)
 
     @property
     def cascade_enabled(self) -> bool:
@@ -183,11 +190,11 @@ class Calibration:
             return 0.5
         if self.fusion is not None and self.fusion.covers(scores):
             return self.fusion.probability(scores)
-        w = dict(_DEFAULT_WEIGHTS)
-        if weights:
-            w.update(weights)
-        total = sum(w.get(d, 1.0) for d in scores) or 1.0
-        return sum(s * w.get(d, 1.0) for d, s in scores.items()) / total
+        # A signal's own weight (e.g. 0.5 for "too little text") scales the detector's
+        # default weight; it does not replace it.
+        w = {d: _DEFAULT_WEIGHTS.get(d, 1.0) * (weights or {}).get(d, 1.0) for d in scores}
+        total = sum(w.values()) or 1.0
+        return sum(s * w[d] for d, s in scores.items()) / total
 
 
 def rogan_gladen(observed: float, sensitivity: float, specificity: float) -> float:

@@ -43,6 +43,7 @@ from app.domain.estimation import (
     sprt,
     stratified_ppi,
 )
+from app.domain.windowing import is_scorable
 
 MAX_FLAGGED_IN_REPORT = 200
 
@@ -50,6 +51,22 @@ MAX_FLAGGED_IN_REPORT = 200
 @dataclass(frozen=True)
 class RunContext:
     tier: str
+
+
+def _split(windows: Sequence[Window]) -> tuple[list[Window], list[Window]]:
+    """(scorable, not scorable) — the latter are reported but never counted."""
+    return ([w for w in windows if is_scorable(w)], [w for w in windows if not is_scorable(w)])
+
+
+def _skipped_in(skipped: Sequence[Window], chapter: int) -> int:
+    return sum(w.chapter_index == chapter for w in skipped)
+
+
+def _not_scorable_note(n_skipped: int, n_total: int) -> list[str]:
+    if not n_skipped:
+        return []
+    return [f"{n_skipped} of {n_total} passages ({n_skipped / n_total:.0%}) are mostly "
+            "formulas, tables or other non-prose: not scorable and left out of all shares."]
 
 
 def _clip(x: float) -> float:
@@ -99,6 +116,9 @@ class FullScanStrategy:
     def run(self, doc: Document, windows: Sequence[Window]) -> Iterator[Event]:
         started = time.perf_counter()
         scorer = self.scorer
+        windows, skipped = _split(windows)
+        for w in skipped:
+            yield WindowResult(scorer.not_scorable(w))
         n = len(windows)
         results: list[WindowScore] = []
         n_expensive = 0
@@ -116,10 +136,10 @@ class FullScanStrategy:
                 results.append(ws)
                 yield WindowResult(ws)
             yield Progress("scoring", len(results), n)
-        yield ReportReady(self._report(doc, results, n_expensive, started))
+        yield ReportReady(self._report(doc, results, skipped, n_expensive, started))
 
-    def _report(self, doc: Document, results: list[WindowScore], n_expensive: int,
-                started: float) -> DocumentReport:
+    def _report(self, doc: Document, results: list[WindowScore], skipped: list[Window],
+                n_expensive: int, started: float) -> DocumentReport:
         se, sp, correction, op = _correction(self.scorer)
         n = len(results) or 1
         flagged = sum(r.flagged for r in results)
@@ -132,23 +152,27 @@ class FullScanStrategy:
             by_ch[r.window.chapter_index].append(r)
         for ch in doc.chapters:
             rs = by_ch.get(ch.index, [])
-            if not rs:
+            out = _skipped_in(skipped, ch.index)
+            if not rs and not out:
                 continue
-            k = len(rs)
+            k = len(rs) or 1
             chapters.append(ChapterSummary(
-                index=ch.index, title=ch.title, n_windows=k, n_scored=k,
+                index=ch.index, title=ch.title, n_windows=len(rs) + out,
+                n_not_scorable=out, n_scored=len(rs),
                 ai_share=Share(_rg(sum(r.flagged for r in rs) / k, se, sp)),
                 uncertain_share=Share(sum(r.band is Band.UNCERTAIN for r in rs) / k),
-                mean_score=round(sum(r.score for r in rs) / k, 4),
+                mean_score=round(sum(r.score for r in rs) / k, 4) if rs else None,
             ))
         notes = _notes(self.scorer, self.ctx)
+        notes += _not_scorable_note(len(skipped), len(results) + len(skipped))
         if self.cascade and self.scorer.has_expensive \
                 and self.scorer.calibration.cascade_enabled:
             notes.append(f"Cascade: the full detector set ran on {n_expensive} of "
                          f"{len(results)} passages where the quick screen was unsure.")
         return DocumentReport(
             strategy=self.name,
-            n_windows=len(results),
+            n_windows=len(results) + len(skipped),
+            n_not_scorable=len(skipped),
             n_scored=len(results),
             n_expensive=n_expensive,
             ai_share=Share(corrected),
@@ -203,6 +227,9 @@ class SampledEstimateStrategy:
     def run(self, doc: Document, windows: Sequence[Window]) -> Iterator[Event]:
         started = time.perf_counter()
         scorer, opt = self.scorer, self.opt
+        windows, skipped = _split(windows)
+        for w in skipped:
+            yield WindowResult(scorer.not_scorable(w))
         n = len(windows)
         rng = random.Random(opt.seed)
 
@@ -226,7 +253,7 @@ class SampledEstimateStrategy:
 
         sampled: dict[int, WindowScore] = {}
         taken = {k: 0 for k in keys}
-        max_n = max(1, min(n, math.ceil(opt.max_fraction * n)))
+        max_n = min(n, max(1, math.ceil(opt.max_fraction * n)))
         se, sp, _, _ = _correction(scorer)
         stop_reason = "exhausted"
         batch_no = 0
@@ -295,7 +322,7 @@ class SampledEstimateStrategy:
                 stop_reason = "max_fraction"
                 break
 
-        yield ReportReady(self._report(doc, windows, keys, strata_idx, taken, sampled, f,
+        yield ReportReady(self._report(doc, windows, skipped, keys, strata_idx, taken, sampled, f,
                                        stop_reason, started))
 
     # --- helpers --------------------------------------------------------------
@@ -324,7 +351,7 @@ class SampledEstimateStrategy:
             out.append(math.sqrt(residual_variance(r)))
         return out
 
-    def _report(self, doc, windows, keys, strata_idx, taken, sampled, f, stop_reason,
+    def _report(self, doc, windows, skipped, keys, strata_idx, taken, sampled, f, stop_reason,
                 started) -> DocumentReport:
         scorer = self.scorer
         se, sp, correction, op = _correction(scorer)
@@ -334,7 +361,8 @@ class SampledEstimateStrategy:
         chapters = []
         for ch in doc.chapters:
             ck = [k for k in keys if k[0] == ch.index]
-            if not ck:
+            out = _skipped_in(skipped, ch.index)
+            if not ck and not out:
                 continue
             c_raw = self._estimate(ck, strata_idx, taken, sampled, f, "ai")
             c_cor = rogan_gladen_interval(c_raw, se, sp)
@@ -342,7 +370,8 @@ class SampledEstimateStrategy:
             idx = [i for k in ck for i in strata_idx[k]]
             done = [sampled[i] for i in idx if i in sampled]
             chapters.append(ChapterSummary(
-                index=ch.index, title=ch.title, n_windows=len(idx), n_scored=len(done),
+                index=ch.index, title=ch.title, n_windows=len(idx) + out,
+                n_not_scorable=out, n_scored=len(done),
                 ai_share=Share(c_cor.estimate, c_cor.low, c_cor.high),
                 uncertain_share=Share(c_unc.estimate, c_unc.low, c_unc.high),
                 mean_score=round(sum(s.score for s in done) / len(done), 4) if done else None,
@@ -354,6 +383,7 @@ class SampledEstimateStrategy:
                         f"({len(results) / max(n, 1):.0%}) were sampled and fully scored; "
                         "the rest were only screened. Only sampled passages are "
                         "highlighted, and the share is an estimate with a margin.")
+        notes += _not_scorable_note(len(skipped), n + len(skipped))
         if stop_reason.startswith("sprt"):
             which = "flagged" if stop_reason == "sprt_all_ai" else "unflagged"
             notes.append("Stopped early: a sequential test found the sampled passages "
@@ -361,7 +391,8 @@ class SampledEstimateStrategy:
         human = _clip(1 - raw.estimate - unc.estimate)
         return DocumentReport(
             strategy=self.name,
-            n_windows=n,
+            n_windows=n + len(skipped),
+            n_not_scorable=len(skipped),
             n_scored=len(results),
             n_expensive=sum(1 for r in results if r.stage == "full"),
             ai_share=Share(corrected.estimate, corrected.low, corrected.high),
