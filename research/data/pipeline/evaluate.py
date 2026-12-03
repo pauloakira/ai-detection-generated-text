@@ -89,6 +89,9 @@ def main() -> None:
         "unseen_domain": sc[sc.split == "unseen_domain"],
         "unseen_domain_academic": sc[(sc.split == "unseen_domain") & sc.academic],
         "unseen_gen": pd.concat([sc[sc.split == "unseen_gen"], ind_h]),
+        # closest to the product: full 400-word academic windows, unseen generators
+        "unseen_gen_full": pd.concat([sc[(sc.split == "unseen_gen") & sc.academic],
+                                      ind_h]).query("n_words == 400"),
         "adversarial": pd.concat([sc[sc.split == "adversarial"], ind_h]),
     }
     res: dict = {"sets": {}, "by_generator": {}, "by_attack": {}, "human_fpr_by_domain": {},
@@ -103,6 +106,14 @@ def main() -> None:
             "n_ai": len(g), "split": g.split.iloc[0],
             **{f"{m}_tpr@{t:g}": float((score(g, m) >= th[m][t]).mean())
                for m in MODELS for t in th[m]}}
+
+    full = ai[ai.n_words == 400]
+    res["by_generator_full"] = {
+        f"{src}:{gen}": {"n_ai": len(g), "n_docs": int(g.doc_id.nunique()),
+                         "split": g.split.iloc[0],
+                         **{f"{m}_tpr@{t:g}": float((score(g, m) >= th[m][t]).mean())
+                            for m in MODELS for t in th[m]}}
+        for (src, gen), g in full.groupby(["source", "generator"])}
 
     # per attack, AI windows and human windows separately
     adv = sc[sc.split == "adversarial"]
@@ -145,7 +156,7 @@ def main() -> None:
             res["disagreement"][f"{exp}_flag_corr_{nm}"] = float(np.corrcoef(fc, fe)[0, 1])
 
     # cascade: cheap decides outside its band, fused decides inside
-    c = cal["cascade"]
+    c = cal["cascade_tfidf"]
     lo, hi = c["low"], c["high"]
     for nm, dd in (("in_domain", ind), ("unseen_gen", sets["unseen_gen"]),
                    ("adversarial", sets["adversarial"])):

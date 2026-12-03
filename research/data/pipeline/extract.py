@@ -68,6 +68,8 @@ def raid() -> pd.DataFrame:
     clean = t[t.attack == "none"].sort_values("r").groupby(["source_id", "model"]).head(1)
     # attacked rows: per (source, attack) the human text plus two random generators
     att = t[t.attack.isin(RAID_ATTACKS)]
+    # a human text rewritten by a paraphrase model is not a valid human negative
+    att = att[~((att.model == "human") & (att.attack == "paraphrase"))]
     gen_pick = (att[att.model != "human"][["source_id", "model"]].drop_duplicates()
                 .assign(r=lambda d: rng.random(len(d))).sort_values("r")
                 .groupby("source_id").head(2)[["source_id", "model"]])
@@ -91,10 +93,14 @@ def mage() -> pd.DataFrame:
     parts = []
     for split, path in files.items():
         d = pd.read_csv(path)
-        d["human"] = d.src.str.contains("_human")
-        dom = d.src.str.replace(r"_(human|machine_.*|gpt4.*)$", "", regex=True)
+        # MAGE's own label is authoritative (1 = human). "*_human_para" is human text
+        # rewritten by a machine, which MAGE labels machine: never infer it from the name.
+        d["human"] = d.label == 1
+        if split == "ood_gpt4_para":  # its humans are the clean ood_gpt4 humans again
+            d = d[~d.human]
+        dom = d.src.str.replace(r"_(human_para|human|machine_.*|gpt4.*)$", "", regex=True)
         gen = d.src.str.extract(r"_machine_[a-z]+_(.*)$")[0]
-        gen = gen.fillna(d.src.str.extract(r"_(gpt4.*)$")[0]).fillna("human")
+        gen = gen.fillna(d.src.str.extract(r"_(gpt4.*|human_para)$")[0]).fillna("human")
         d = d.assign(dom=dom, gen=np.where(d.human, "human", gen))
         if split in ("train", "valid", "test"):
             sci = d[d.dom == "sci_gen"]

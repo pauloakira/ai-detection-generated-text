@@ -1,7 +1,7 @@
 """Step 1a: download raw corpora and record provenance.
 
 Only sources with a clear open licence and no gate are fetched. Each file's LFS sha256 (from
-the Hub) is recorded; the download itself is verified against it by huggingface_hub.
+the Hub) is recorded as listed; local copies are not re-hashed (slow SSD link).
 
     python -m pipeline.fetch            # downloads everything in SOURCES
 """

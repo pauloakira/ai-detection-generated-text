@@ -71,7 +71,8 @@ def main() -> None:
     out = {
         "note": "Raw files live on the external SSD (<SSD>/hf_cache and <SSD>/datasets); "
                 "nothing here is committed except this manifest. sha256 of raw files = Hub LFS "
-                "oid (verified by huggingface_hub on download).",
+                "oid as listed by the Hub; the local copies were NOT re-hashed. sha256 of "
+                "derived files was computed locally.",
         "download_bytes_total": total,
         "sources": sources,
         "derived": derived,

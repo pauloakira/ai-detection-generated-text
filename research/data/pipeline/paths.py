@@ -11,7 +11,10 @@ RAW = DATASETS / "raw"          # untouched downloads (outside the HF cache)
 DOCS = DATASETS / "docs"        # one compact parquet per source, unified schema
 WINDOWS = DATASETS / "windows"  # normalised windows + split assignment
 FEATURES = DATASETS / "features"
-CALIBRATION = SSD / "calibration"
+# train/evaluate write here; the app loads the last directory (by name) under PUBLISHED, so
+# only a validated version is ever copied there (pipeline.publish).
+CALIBRATION = DATASETS / "staging_calibration"
+PUBLISHED = SSD / "calibration"
 
 REPO_DATA = Path(__file__).resolve().parents[1]
 MANIFESTS = REPO_DATA / "manifests"

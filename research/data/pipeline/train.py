@@ -251,7 +251,10 @@ def main() -> None:
         "operating_points": fused_ops,
         "operating_points_measured_on": "split=test, academic, no attack (windows); "
                                         "thresholds chosen on split=calib human academic windows",
-        "cascade": cascade,
+        # Not "cascade": the backend compares cascade.low/high with its *heuristic* cheap score,
+        # which would skip the expensive detectors on a meaningless number. Absent = run them
+        # everywhere (fail-safe) until the backend's cheap score is P_tfidf.
+        "cascade_tfidf": cascade,
         "data": {"windows_by_split_label": summary["by_split_label"],
                  "provenance": "research/data/manifests/provenance.json"},
         "eval": {},  # filled by pipeline.evaluate

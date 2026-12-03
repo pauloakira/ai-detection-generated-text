@@ -66,7 +66,10 @@ def assign(docs: pd.DataFrame) -> pd.Series:
     split[dom.isin(UNSEEN_FIELDS)] = "unseen_domain"
     for s, gens in UNSEEN_GENERATORS.items():
         held = (src == s) & gen.isin(gens)
-        split[held] = np.where(base[held] == "train", "drop", "unseen_gen")
+        # drop held-out AI text whose human source is in train; held-out fields are never
+        # trained on, so their text is usable whatever its base split
+        leak = (base[held] == "train") & ~dom[held].isin(UNSEEN_FIELDS)
+        split[held] = np.where(leak, "drop", "unseen_gen")
 
     # --- attacks: only on test-split sources, so no attacked copy of a training text -----
     attacked = (src == "raid") & (att != "none")
