@@ -122,7 +122,7 @@ export function DocumentPanel({ service }: { service: DocumentScanService }) {
           <span className="muted">
             {state.status === 'uploading' && 'Uploading and extracting text…'}
             {state.status === 'running' && `${state.phase || 'starting'} · ${state.done} / ${state.total} passages`}
-            {state.status === 'done' && `Done · ${state.scores.size} passages scored`}
+            {state.status === 'done' && `Done · ${state.report?.nScored ?? state.scores.size} passages scored`}
             {state.status === 'error' && 'Stopped'}
           </span>
           {state.estimate && state.status === 'running' && (

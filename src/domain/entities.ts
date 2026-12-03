@@ -35,7 +35,7 @@ export type Result<T, E = string> =
 // --- Long-document analysis (thesis scale) ---------------------------------------
 
 export type DocumentMode = 'full' | 'quick';
-export type Band = 'likely_ai' | 'uncertain' | 'likely_human';
+export type Band = 'likely_ai' | 'uncertain' | 'likely_human' | 'not_scorable';
 
 export interface ChapterInfo {
   readonly index: number;
@@ -66,11 +66,11 @@ export interface WindowScore {
   readonly chapterIndex: number;
   readonly start: number;
   readonly end: number;
-  readonly score: number;
-  readonly cheapScore: number;
+  readonly score: number | null; // null when the passage is not scorable
+  readonly cheapScore: number | null;
   readonly band: Band;
   readonly confidence: Confidence;
-  readonly stage: 'cheap' | 'full';
+  readonly stage: 'cheap' | 'full' | 'skipped';
   readonly signals: Readonly<Record<string, number>>;
 }
 
@@ -86,6 +86,7 @@ export interface ChapterSummary {
   readonly index: number;
   readonly title: string;
   readonly nWindows: number;
+  readonly nNotScorable: number;
   readonly nScored: number;
   readonly aiShare: Share;
   readonly uncertainShare: Share;
@@ -95,7 +96,9 @@ export interface ChapterSummary {
 export interface DocumentReport {
   readonly strategy: 'full_scan' | 'sampled_estimate';
   readonly nWindows: number;
+  readonly nNotScorable: number;
   readonly nScored: number;
+  readonly notScorableShare: number;
   readonly nExpensive: number;
   readonly aiShare: Share;
   readonly aiShareObserved: Share;

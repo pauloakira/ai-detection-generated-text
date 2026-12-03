@@ -108,7 +108,10 @@ class WindowScorer:
             weights = {s.detector: s.weight for s in signals}
             score = cal.fuse(scores, weights)
             stage = "full"
-            band = cal.band(score)
+            # A detector that failed on this window leaves the fitted fusion incomplete:
+            # its threshold does not apply, so do not claim either side.
+            complete = cal.fusion is None or cal.fusion.covers(scores)
+            band = cal.band(score) if complete else Band.UNCERTAIN
         else:
             score = cheap.score
             stage = "cheap"

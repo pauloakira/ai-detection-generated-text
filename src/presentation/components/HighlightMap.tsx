@@ -9,6 +9,7 @@ const BAND_LABEL: Record<Band, string> = {
   likely_ai: 'flagged: likely AI',
   uncertain: 'uncertain',
   likely_human: 'no strong AI signal',
+  not_scorable: 'not scorable (mostly formulas or tables)',
 };
 
 export function Legend() {
@@ -17,6 +18,7 @@ export function Legend() {
       <span><i className="sw sw--likely_ai" /> flagged for review</span>
       <span><i className="sw sw--uncertain" /> uncertain</span>
       <span><i className="sw sw--likely_human" /> no strong AI signal</span>
+      <span><i className="sw sw--not_scorable" /> not scorable</span>
       <span><i className="sw sw--pending" /> not scored</span>
     </div>
   );

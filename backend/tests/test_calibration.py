@@ -73,7 +73,10 @@ def test_newest_version_is_loaded_and_bad_files_fall_back(tmp_path: Path) -> Non
     assert load_calibration(repo, "2026.11.0").version == "2026.11.0"
     (tmp_path / "calibration" / "2026.12.0" / "calibration.json").write_text('{"version": 1}')
     cal = load_calibration(repo)
-    assert not cal.calibrated and cal.error and "2026.12.0" in cal.error
+    # The newest *valid* version is used, and the rejected one is reported.
+    assert cal.version == "2026.11.0" and cal.error and "2026.12.0" in cal.error
+    (tmp_path / "calibration" / "2026.11.0" / "calibration.json").write_text("{")
+    assert not load_calibration(repo).calibrated
 
 
 def test_rogan_gladen_matches_the_documented_example() -> None:
@@ -89,3 +92,65 @@ def test_default_calibration_is_identity_for_rogan_gladen() -> None:
     op = Calibration.default().operating_point(0.01)
     assert rogan_gladen(0.37, op.sensitivity, op.specificity) == pytest.approx(0.37)
     assert not math.isnan(Calibration.default().flag_threshold)
+
+
+def _write(tmp_path: Path, name: str, **over) -> None:
+    d = tmp_path / "calibration" / name
+    d.mkdir(parents=True)
+    (d / "calibration.json").write_text(json.dumps({**ARTIFACT, "version": name, **over}))
+
+
+def test_newest_valid_version_wins_by_creation_time_not_name(tmp_path: Path) -> None:
+    _write(tmp_path, "pre-localgen", created="2026-12-02T02:34:06+00:00")
+    _write(tmp_path, "2026.12.0", created="2026-12-03T00:00:00+00:00")
+    _write(tmp_path, "broken", created="2026-12-09T00:00:00+00:00", operating_points=[])
+    cal = load_calibration(ModelRepository(models_dir=tmp_path, artifacts_dir=tmp_path))
+    assert cal.version == "2026.12.0" and cal.calibrated
+    assert "broken" in (cal.error or "")
+
+
+def test_data_pipeline_layout_flat_coef_and_cascade_detector() -> None:
+    cal = parse_calibration({**ARTIFACT, "detectors": {"modernbert": {
+        "features": ["logit"], "scaler": {"mean": [2.0], "std": [2.0]},
+        "coef": [1.0], "intercept": 0.5}},
+        "cascade": {"detector": "classical_tfidf", "low": 0.2, "high": 0.9}})
+    assert cal.detector_probability("modernbert", 0.0, {"logit": 4.0}) == sigmoid(1.5)
+    assert (cal.cascade_detector, cal.cascade_low, cal.cascade_high) == (
+        "classical_tfidf", 0.2, 0.9)
+
+
+def test_signal_weight_scales_the_default_weight() -> None:
+    cal = Calibration.default()
+    scores = {"heuristic_baseline": 1.0, "lm_features_gpt2": 0.0}
+    # heuristic 0.25 of 1.25; with an abstaining weight of 0.5 → 0.125 of 1.125
+    assert cal.fuse(scores, {"heuristic_baseline": 1.0}) == pytest.approx(0.2)
+    assert cal.fuse(scores, {"heuristic_baseline": 0.5}) == pytest.approx(0.125 / 1.125)
+
+
+def test_calibration_is_not_claimed_when_a_fusion_detector_is_missing() -> None:
+    from app.application.document_service import DocumentAnalysisService
+    from app.infrastructure.ingestion import DocumentExtractor
+    from tests.doc_factory import make_docx
+    from tests.fakes import FakeCheap, FakeExpensive
+
+    class Provider:
+        def cheap_detectors(self):
+            return [FakeCheap()]
+
+        def expensive_ready(self):
+            return [FakeExpensive("lm_features_gpt2")]  # no modernbert
+
+        def calibration(self):
+            return parse_calibration(ARTIFACT)
+
+        def count_tokens(self, text):
+            return 1
+
+        def tier(self):
+            return "standard"
+
+    svc = DocumentAnalysisService(DocumentExtractor(), Provider())
+    doc, ws = svc.prepare(make_docx(), "t.docx")
+    *_, last = svc.run(doc, ws)
+    assert last.report.calibration_version == "uncalibrated"
+    assert any("modernbert" in n for n in last.report.notes)

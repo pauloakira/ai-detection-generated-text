@@ -36,13 +36,16 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
         <strong>{formatShare(report.aiShare)}</strong> of passages show signs of AI generation
         {quick ? ' (estimated from a sample, 95% interval)' : ''}.{' '}
         <strong>{formatShare(report.uncertainShare)}</strong> are uncertain.
+        {report.nNotScorable > 0 && (
+          <> Excluded as not scorable: <strong>{pct(report.notScorableShare, 1)}</strong> ({report.nNotScorable} of {report.nWindows} passages).</>
+        )}
       </p>
       <ShareBar ai={report.aiShare} uncertain={report.uncertainShare} />
       <p className="report__disclaimer">{report.disclaimer}</p>
 
       <dl className="report__meta">
         <div><dt>Method</dt><dd>{quick ? 'Quick estimate (stratified sample)' : 'Full scan (every passage)'} — {STOP[report.stopReason] ?? report.stopReason}</dd></div>
-        <div><dt>Scored</dt><dd>{report.nScored} of {report.nWindows} passages · full detectors on {report.nExpensive}</dd></div>
+        <div><dt>Scored</dt><dd>{report.nScored} of {report.nWindows} passages · {report.nNotScorable} not scorable ({pct(report.notScorableShare, 1)}) · full detectors on {report.nExpensive}</dd></div>
         <div><dt>Calibration</dt><dd>{report.calibrated ? report.calibrationVersion : 'uncalibrated'} · correction: {report.correction}</dd></div>
         {report.calibrated && (
           <div><dt>Raw flag rate</dt><dd>{formatShare(report.aiShareObserved)} before correction</dd></div>
@@ -54,15 +57,16 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
       <h3>By chapter</h3>
       <table className="chapters">
         <thead>
-          <tr><th>Chapter</th><th>Passages</th><th>Likely AI</th><th>Uncertain</th><th /></tr>
+          <tr><th>Chapter</th><th>Passages</th><th>Likely AI</th><th>Uncertain</th><th>Not scorable</th><th /></tr>
         </thead>
         <tbody>
           {report.chapters.map((c) => (
             <tr key={c.index}>
               <td><a href={`#chapter-${c.index}`}>{c.title}</a></td>
               <td>{quick ? `${c.nScored} / ${c.nWindows}` : c.nWindows}</td>
-              <td>{formatShare(c.aiShare)}</td>
-              <td>{pct(c.uncertainShare.estimate)}</td>
+              <td>{c.nScored ? formatShare(c.aiShare) : '–'}</td>
+              <td>{c.nScored ? pct(c.uncertainShare.estimate) : '–'}</td>
+              <td>{c.nNotScorable}</td>
               <td className="chapters__bar"><ShareBar ai={c.aiShare} uncertain={c.uncertainShare} /></td>
             </tr>
           ))}

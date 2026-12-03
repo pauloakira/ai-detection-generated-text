@@ -136,7 +136,7 @@ export function segments(
       if (w.end <= a) continue;
       any ??= w.index;
       const s = scores.get(w.index);
-      if (s && (!best || s.score > best.score)) best = s;
+      if (s && (!best || (s.score ?? -1) > (best.score ?? -1))) best = s;
     }
     out.push({ start: a, end: b, score: best, windowIndex: any });
   }

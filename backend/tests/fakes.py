@@ -58,7 +58,8 @@ def make_doc(chapters: Sequence[tuple[int, int]], words_per_window: int = 20) ->
     for ci, (h, a) in enumerate(chapters):
         blocks = []
         for kind in ["h"] * h + ["a"] * a:
-            words = [f"w{counter}_{k}" for k in range(words_per_window)]
+            words = ["word" + chr(97 + counter % 26) + chr(97 + k % 26)
+                     for k in range(words_per_window)]
             if kind == "a":
                 words[0] = AI_WORD
             counter += 1

@@ -438,3 +438,11 @@ a {
   color: var(--muted);
   padding-left: 1.1rem;
 }
+
+.sw--not_scorable {
+  background: repeating-linear-gradient(45deg, #4a505c, #4a505c 3px, #2a2e37 3px, #2a2e37 6px);
+}
+.hl--not_scorable {
+  color: #8a909b;
+  font-style: italic;
+}

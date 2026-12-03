@@ -189,3 +189,56 @@ def test_quick_estimate_uses_the_screen_to_reduce_variance() -> None:
     informative = margin(FakeCheap(score_for_ai=0.9, score_for_human=0.1))
     useless = margin(FakeCheap(score_for_ai=0.5, score_for_human=0.5))
     assert informative < useless
+
+
+# --- not scorable --------------------------------------------------------------------
+
+def _with_debris(n_prose: int, n_debris: int):
+    from dataclasses import replace as rep
+
+    ws = _windows(make_doc([(n_prose, n_debris)]))
+    return [rep(w, text="x = 1 + 2 ( a , b ) zzai") if i >= n_prose else w
+            for i, w in enumerate(ws)]
+
+
+def test_not_scorable_windows_are_reported_and_left_out_of_shares() -> None:
+    doc = make_doc([(6, 2)])
+    for strategy in (
+        FullScanStrategy(WindowScorer([FakeCheap()], [FakeExpensive()], Calibration.default()),
+                         CTX),
+        SampledEstimateStrategy(
+            WindowScorer([FakeCheap()], [FakeExpensive()], Calibration.default()), CTX,
+            SamplingOptions(target_margin=0.0001)),
+    ):
+        windows, (r,), _ = _split(list(strategy.run(doc, _with_debris(6, 2))))
+        assert [w.band.value for w in windows].count("not_scorable") == 2
+        assert (r.n_windows, r.n_not_scorable, r.n_scored) == (8, 2, 6)
+        assert r.ai_share.estimate == pytest.approx(0.0)  # debris contains the AI marker
+        assert r.chapters[0].n_not_scorable == 2
+        assert any("not scorable" in n for n in r.notes)
+
+
+def test_a_document_with_no_scorable_window_still_reports() -> None:
+    doc = make_doc([(0, 3)])
+    for cls in (FullScanStrategy, SampledEstimateStrategy):
+        s = cls(WindowScorer([FakeCheap()], [FakeExpensive()], Calibration.default()), CTX)
+        _, (r,), _ = _split(list(s.run(doc, _with_debris(0, 3))))
+        assert (r.n_not_scorable, r.n_scored) == (3, 0)
+
+
+def test_cascade_band_applies_to_its_own_detector_and_decides_the_band() -> None:
+    cal = Calibration(version="t", calibrated=True, cascade_low=0.2, cascade_high=0.9,
+                      cascade_detector="fake_cheap",
+                      operating_points=(OperatingPoint(0.01, 0.95, 0.9, 0.99),
+                                        OperatingPoint(0.05, 0.1, 0.9, 0.95)))
+    doc = make_doc([(3, 3)])
+    exp = FakeExpensive()
+    scorer = WindowScorer([FakeCheap(0.92, 0.15)], [exp], cal)
+    windows, _, _ = _split(list(FullScanStrategy(scorer, CTX).run(doc, _windows(doc))))
+    assert exp.seen == 0
+    assert [w.band.value for w in windows] == ["likely_human"] * 3 + ["likely_ai"] * 3
+    missing = Calibration(version="t", calibrated=True, cascade_low=0.2, cascade_high=0.9,
+                          cascade_detector="absent", operating_points=cal.operating_points)
+    list(FullScanStrategy(WindowScorer([FakeCheap(0.92, 0.15)], [exp], missing), CTX)
+         .run(doc, _windows(doc)))
+    assert exp.seen == 6  # its screen did not run, so nothing may be skipped

@@ -169,6 +169,7 @@ function toChapter(c: any): ChapterSummary {
     index: c.index,
     title: c.title,
     nWindows: c.n_windows,
+    nNotScorable: c.n_not_scorable,
     nScored: c.n_scored,
     aiShare: toShare(c.ai_share),
     uncertainShare: toShare(c.uncertain_share),
@@ -180,6 +181,8 @@ function toReport(r: any): DocumentReport {
   return {
     strategy: r.strategy,
     nWindows: r.n_windows,
+    nNotScorable: r.n_not_scorable,
+    notScorableShare: r.not_scorable_share,
     nScored: r.n_scored,
     nExpensive: r.n_expensive,
     aiShare: toShare(r.ai_share),
