@@ -32,7 +32,8 @@ python -m pipeline.features gpt2                 # 5. GPT-2 LM features per wind
 python -m pipeline.features modernbert           #    ModernBERT logits per window (cached)
 python -m pipeline.train --version 2026.12.0     # 6. detectors, fusion, thresholds -> calibration.json
 python -m pipeline.evaluate --version 2026.12.0  # 7. metrics -> reports/eval_<version>.{json,md}
-python -m pipeline.validate "/Volumes/External SSD/_ai_data/calibration/2026.12.0/calibration.json" --rescore 2000
+python -m pipeline.validate "/Volumes/External SSD/_ai_data/datasets/staging_calibration/2026.12.0/calibration.json" --rescore 2000
+python -m pipeline.publish 2026.12.0             # 8. copy the validated version to <SSD>/calibration/ (what the app loads)
 python -m pipeline.manifest                      # provenance.json (checksums, counts, skipped sources)
 ```
 
@@ -65,5 +66,5 @@ re-calibrating takes a few minutes.
 <SSD>/datasets/raw/            local generations (localgen_*.parquet)
 <SSD>/datasets/windows/        windows.parquet (normalised window text + split)
 <SSD>/datasets/features/       gpt2/ and modernbert/ part-*.parquet keyed by win_id
-<SSD>/calibration/<version>/   calibration.json, classical_tfidf.joblib, scores.parquet
+<SSD>/calibration/<version>/   calibration.json, classical_tfidf.joblib (published; staging + scores.parquet in datasets/staging_calibration)
 ```

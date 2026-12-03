@@ -11,10 +11,11 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > Anything not measured is marked **unmeasured**.
 
 > **DRAFT (2026-12-02) — interim.** The final calibration (`2026.12.0`) has not been trained
-> yet: local generation stopped at 1,056 / ~1,500 Qwen documents and the held-out Phi-3.5 set
-> was not generated. The only measured numbers so far are for the preliminary calibration
+> yet: Qwen generation is complete (1,500) but the held-out Phi-3.5 set is at 80 / 500. The only measured numbers so far are for the preliminary calibration
 > `pre-localgen` (no long-form AI text, so window length is still confounded with the label):
 > [`research/data/reports/eval_pre-localgen.md`](../research/data/reports/eval_pre-localgen.md).
+> **Its adversarial rows are void**: machine-paraphrased human text was counted as human (fixed
+> in the code since).
 > Sections 5–7 (evaluation, thesis diagnosis, weaknesses) are not written yet.
 
 ---
@@ -85,9 +86,9 @@ the backend must produce identical window text for the thresholds to hold.
 GPT-2 features are computed exactly as `research/spikes/runtime/common.py` (`LMFeatures`,
 `reduce`), batched with padding masks. Checked against the reference on CPU fp32: MPS fp16
 differs by ≤ 0.002 in mean log-likelihood and ≤ 0.02 in the Fast-DetectGPT criterion; mean
-log-rank is ~0.016 lower on fp16 (more ties in the rank comparison). Features are cached once
+log-rank is 0.015–0.021 lower on fp16 (4 windows checked; cause not established). Features are cached once
 on MPS fp16; a CPU-fp32 backend will see that small log-rank offset (**effect on thresholds
-unmeasured**, expected negligible against a feature spread of ~0.5).
+unmeasured**).
 
 ## 3. Splits
 
