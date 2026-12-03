@@ -85,9 +85,6 @@ class LMFeaturesDetector:
     def ready(self) -> bool:
         return self.state.status == "ready"
 
-    def count_tokens(self, text: str) -> int:
-        return len(self._tok(text, add_special_tokens=False)["input_ids"])
-
     # --- Detector port --------------------------------------------------------
     def analyze(self, text: str) -> Signal:
         return self.analyze_batch([text])[0]

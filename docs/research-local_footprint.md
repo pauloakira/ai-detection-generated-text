@@ -281,18 +281,10 @@ down), so each row is an upper bound for that batch size. MPS peak RSS stayed at
   (page cache warm for the second run). The app loads models in a background thread at
   startup, answers on the Lite tier meanwhile, and `/models/status` reports progress.
 
-**End-to-end, real documents** (same machine, MPS, both GPT-2 and ModernBERT on every
-window, uncalibrated defaults; DOCX assembled from peS2o human papers and RAID/DetectRL AI
-text, 40 k words, 8 chapters, 122 windows):
+**End-to-end timing** (MPS, GPT-2 and ModernBERT on every window): 163 windows (a 268-page
+PDF) in 10 s, about 60 ms per window; 122 windows in 13.6 s in an earlier run that shared the
+machine with other work.
 
-| Mode | Windows fully scored | Wall time | Result |
-|---|---|---|---|
-| Full scan | 122 / 122 | 13.6 s | 20.5 % flagged, 32.8 % uncertain |
-| Quick estimate (target ±5 %) | 91 / 122 | 9.7 s | 20.0 % ± 4.1 % flagged, 37 % uncertain |
-
-The quick estimate saves little on a 122-window document because the interval only narrows
-to ±5 % after most windows are sampled. On a full thesis (~340 windows) the same target needs
-a smaller share; the saving grows with document length. Throughput end to end (~110 ms per
-window for both models plus tokenisation and the heuristic) is below the sum of the
-per-model numbers above; profiling that is a follow-up.
-
+*Correction, 2026-12-02.* An earlier version of this section listed AI shares for a demo
+document. They are removed: the default detector constants had been set on that same document,
+so the figures were in-sample and said nothing about accuracy.

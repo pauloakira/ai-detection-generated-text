@@ -31,7 +31,6 @@ class DetectorProvider(Protocol):
     def cheap_detectors(self) -> Sequence[Detector]: ...
     def expensive_ready(self) -> Sequence[BatchDetector]: ...
     def calibration(self) -> Calibration: ...
-    def count_tokens(self, text: str) -> int: ...
     def tier(self) -> str: ...
 
 
@@ -48,8 +47,7 @@ class DocumentAnalysisService:
 
     def prepare(self, data: bytes, filename: str) -> tuple[Document, list[Window]]:
         doc = self.extractor.extract(data, filename)
-        windows = make_windows(doc, self.provider.calibration().window,
-                               self.provider.count_tokens)
+        windows = make_windows(doc, self.provider.calibration().window)
         if not windows:
             raise EmptyDocument("No analysable prose found in this file "
                                 "(after removing references, tables, captions, …).")

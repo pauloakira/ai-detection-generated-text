@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_document_service
 from app.application.document_service import DocumentAnalysisService
 from app.domain.calibration import Calibration
-from app.domain.windowing import approx_tokens
 from app.infrastructure.ingestion import DocumentExtractor
 from app.main import app
 from tests.doc_factory import make_docx, make_pdf
@@ -29,9 +28,6 @@ class FakeProvider:
 
     def calibration(self) -> Calibration:
         return Calibration.default()
-
-    def count_tokens(self, text: str) -> int:
-        return approx_tokens(text)
 
     def tier(self) -> str:
         return "standard"

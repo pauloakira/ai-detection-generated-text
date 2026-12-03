@@ -143,9 +143,6 @@ def test_calibration_is_not_claimed_when_a_fusion_detector_is_missing() -> None:
         def calibration(self):
             return parse_calibration(ARTIFACT)
 
-        def count_tokens(self, text):
-            return 1
-
         def tier(self):
             return "standard"
 

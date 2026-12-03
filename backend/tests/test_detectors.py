@@ -106,7 +106,6 @@ def test_registry_lite_when_models_dir_missing(tmp_path: Path) -> None:
     assert statuses["lm_features_gpt2"] == "unavailable"
     assert statuses["modernbert"] == "unavailable"
     assert [d.info().name for d in reg.cheap_detectors()] == ["heuristic_baseline"]
-    assert reg.count_tokens("one two three") >= 3
 
 
 def test_registry_reports_missing_model_files(tmp_path: Path) -> None:

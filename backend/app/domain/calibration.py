@@ -80,12 +80,10 @@ class OperatingPoint:
 _DEFAULT_WEIGHTS = {"heuristic_baseline": 0.25}
 
 # Hand-set defaults, NOT fitted: one logistic per detector on a single feature,
-# centred between the means seen on a small academic sample (peS2o human vs
-# RAID/DetectRL AI windows, 2026-12-01). They make scores roughly comparable
-# across detectors until the calibration artifact replaces them.
-#   GPT-2: Fast-DetectGPT criterion — human academic ≈ 1.8, AI ≈ 3.0
-#   ModernBERT: logit of the published checkpoint — human ≈ 1.0, AI ≈ 3.7
-#   (the checkpoint scores even human academic prose high: out of domain)
+# with centres chosen by eye on one demo document (2026-12-01), from mean scores
+# rather than measured feature means. Any accuracy seen on that document is in-sample.
+# On 6,437 held-out human academic windows they flag 16 % (data session, 2026-12-02),
+# so "uncalibrated" results must not be read as evidence.
 _DEFAULT_DETECTORS: dict[str, DetectorCalibration] = {
     "lm_features_gpt2": DetectorCalibration(
         feature_names=("fastdetect_crit",), mean=(2.3,), std=(1.0,), coef=(1.6,), intercept=0.0,

@@ -15,7 +15,6 @@ from collections.abc import Sequence
 from app.domain.calibration import Calibration
 from app.domain.models import ModelInfo
 from app.domain.ports import BatchDetector, Detector
-from app.domain.windowing import approx_tokens
 from app.infrastructure.calibration_loader import load_calibration
 from app.infrastructure.detectors.classical import ClassicalTfidfDetector
 from app.infrastructure.detectors.encoder import EncoderDetector
@@ -85,9 +84,6 @@ class DetectorRegistry:
 
     def all_detectors(self) -> list[Detector]:
         return [*self.cheap_detectors(), *self.expensive_ready()]
-
-    def count_tokens(self, text: str) -> int:
-        return self.lm.count_tokens(text) if self.lm.ready() else approx_tokens(text)
 
     def tier(self) -> str:
         return "standard" if self.expensive_ready() else "lite"

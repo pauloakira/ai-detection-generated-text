@@ -46,10 +46,6 @@ class TextExtractor(Protocol):
     def extract(self, data: bytes, filename: str) -> Document: ...
 
 
-class TokenCounter(Protocol):
-    def __call__(self, text: str) -> int: ...
-
-
 # --- Pure ensembling rules (no side effects; trivially unit-testable) ---------
 
 # Below `LOWER`, we call it human; above `UPPER`, AI; between, uncertain.

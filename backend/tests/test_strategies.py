@@ -18,7 +18,7 @@ CTX = RunContext(tier="standard")
 
 
 def _windows(doc):
-    return make_windows(doc, CFG, count_tokens=lambda t: 1)
+    return make_windows(doc, CFG)
 
 
 def _split(events):
@@ -138,7 +138,7 @@ def test_quick_estimate_stops_early() -> None:
 
 
 def test_quick_estimate_interval_coverage_over_many_runs() -> None:
-    """Nominal 95%; sequential stopping costs a little (measured ≈ 94% over 400 runs)."""
+    """Nominal 95%; sequential stopping costs some. Other scenarios measured 88–96%."""
     doc = make_doc([(60, 20), (30, 50), (70, 10)])  # truth 1/3
     ws = _windows(doc)
     hits = 0
