@@ -50,7 +50,9 @@ If `MODELS_DIR` or a model is missing, the app stays on Lite and says so.
 
 **Calibration.** `$MODELS_DIR/calibration/<version>/calibration.json` (produced by
 `research/data`) turns scores into calibrated probabilities with operating points at 1 % and
-5 % FPR. Without it, results are labelled **uncalibrated**. Other settings:
+5 % FPR. The newest valid file by its `created` field is used. It applies only when every detector
+in its fitted fusion can run (TF-IDF needs scikit-learn, part of the `transformers` extra);
+otherwise results are labelled **uncalibrated** and must not be read as evidence. Other settings:
 `DEVICE` (auto/cpu/mps), `INFERENCE_BATCH` (default 8), `LOAD_MODELS=0`, `CALIBRATION_VERSION`,
 `MAX_UPLOAD_MB` (default 50) — see `backend/app/infrastructure/settings.py`.
 
