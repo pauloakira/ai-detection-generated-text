@@ -20,3 +20,43 @@ Prompts: `pipeline.generate.make_prompt` (title + abstract of a peS2o open-acces
 Local generations kept: Qwen2.5-1.5B-Instruct 1,500 (train); Phi-3.5-mini 80 (small held-out set).
 
 Outputs (SSD, not in git): `<SSD>/datasets/raw/api_<model>.jsonl` (full responses with usage and timestamps) and `localgen_<model>.parquet` (what `pipeline.extract localgen` reads).
+
+# Second batch: informal style, 2026-12-04 (14:03–14:19 UTC)
+
+Approved for style diversity (notes, study notes, summaries, how-tos, emails, diary-style
+reflections on everyday topics). Prompts are built in `pipeline/informal.py` from topics and
+wordings written there; no user document was used. Generator: `pipeline.generate_api --informal`.
+
+Points: balance 1,652,193 before the first probe call, 1,578,361 after: **73,832 spent**
+(cap 90,000), of which 3,816 were model probes and 2,168 the pilot. **Both batches together:
+281,784 points** (1,860,145 → 1,578,361).
+
+| Model | Role | Texts | Median words | ≤ 80 | 81–150 | 151–250 | > 250 | plain / bullets / headed |
+|---|---|---|---|---|---|---|---|---|
+| `claude-sonnet-5.5` (`reasoning_effort: minimal`) | train | 240 | 168 | 55 | 50 | 86 | 49 | 152 / 45 / 43 |
+| `gpt-5.4` | train | 270 | 149 | 65 | 74 | 87 | 44 | 157 / 57 / 56 |
+| `grok-4.3` | held out (unseen_gen) | 55 | 165 | 14 | 13 | 18 | 10 | 31 / 11 / 13 |
+
+Formats (all models): email 78, how-to 104, note 93, reflection 105, study 89, summary 96.
+565 requests, 565 kept, no failures. Gemini 3.1 Pro was probed and dropped (hidden reasoning
+filled the 3,000-token budget). Grok-4.3 spent ~1,800 reasoning tokens per informal text, so its
+held-out slice is small.
+
+Outputs (SSD): `datasets/raw/api_inf_<model>.jsonl`, `datasets/raw/informal_<model>.parquet`
+(not yet read by `pipeline.extract`).
+
+## Human pairing plan (not run: extraction is on hold)
+
+- Informal human text from **MAGE train/valid**, human-labelled rows only (label == 1; never
+  `*_human_para`), domains with pre-2023 sources: ELI5, CMV, WritingPrompts, TL;DR (Reddit),
+  Yelp reviews, ROCStories. MAGE valid alone has 2,400–3,300 human texts per domain (ELI5 3,146,
+  median 158 words; CMV 2,436; Yelp 2,657; TL;DR 2,526; ROCStories 3,284; WritingPrompts 3,133);
+  train is ~5.5× larger. Sample about 3 human texts per informal AI text, length-matched to the
+  same ≤ 80 / 81–150 / 151–250 / > 250 bands; MAGE train → train, valid → calib, test → test.
+- These six domains then leave the unseen-domain test. Unseen domain keeps MAGE IMDb, SQuAD,
+  HellaSwag, XSum, DialogSum, CNN, PubMed and the DetectRL-X non-academic domains.
+- Formatting confound: 23–25 % of the informal AI texts use markdown (bold, `#` headings,
+  `- ` bullets) and the human texts have none. Extraction must strip these markers and
+  whitespace normalisation already removes the line structure; check afterwards that the
+  TF-IDF model's top features are not bullet or heading artefacts.
+- Nothing new needs downloading.
