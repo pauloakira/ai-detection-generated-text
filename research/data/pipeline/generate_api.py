@@ -37,7 +37,8 @@ from .splits import UNSEEN_GENERATORS
 POE_BALANCE = "https://api.poe.com/usage/current_balance"
 TEMPS = (0.7, 0.9, 1.0)
 CHECK_EVERY = 20  # texts between balance reads
-MIN_WORDS = 250  # shorter answers are refusals or truncations
+MIN_WORDS = 40  # shorter answers are refusals
+SHORT_SHARE, SHORT_WORDS = 0.4, (80, 150, 250)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -84,6 +85,12 @@ def prompt_for(model_key: str, p) -> tuple[str, str, float]:
     seed = int(hashlib.sha1(f"{model_key}|{p.doc_id}".encode()).hexdigest()[:8], 16)
     rng = np.random.default_rng(seed)
     msg, tag = make_prompt(p.title, p.abstract, rng)
+    if rng.random() < SHORT_SHARE:  # short passages: the app also scores 60-200-word text
+        n = int(rng.choice(SHORT_WORDS))
+        msg = msg.replace("about 550 words", f"about {n} words (one or two paragraphs)")
+        tag += f"|words={n}"
+    else:
+        tag += "|words=550"
     return msg, tag, float(rng.choice(TEMPS))
 
 

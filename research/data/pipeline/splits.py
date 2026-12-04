@@ -24,7 +24,7 @@ UNSEEN_FIELDS = {"pes2o:history", "pes2o:philosophy", "pes2o:art", "pes2o:law"}
 # Generators held out of training and calibration.
 UNSEEN_GENERATORS = {
     "raid": {"gpt4", "cohere-chat"},
-    "localgen": {"phi-3.5-mini-instruct"},
+    "localgen": {"phi-3.5-mini-instruct", "grok-4.3"},
 }
 FRACTIONS = (("train", 0.45), ("calib", 0.25), ("test", 0.30))
 
