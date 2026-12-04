@@ -41,7 +41,8 @@ MIN_WORDS = 40  # shorter answers are refusals
 SHORT_SHARE, SHORT_WORDS = 0.4, (80, 150, 250)
 # reasoning models spend max_tokens on hidden reasoning; measured in the 2026-12-04 pilot
 MODEL_OPTS = {"gemini-3.8-flash": {"reasoning_effort": "minimal"},
-              "claude-haiku-5.5": {"reasoning_effort": "minimal"}}
+              "claude-haiku-5.5": {"reasoning_effort": "minimal"},
+              "claude-sonnet-5.5": {"reasoning_effort": "minimal"}}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -104,6 +105,7 @@ def main() -> None:
     ap.add_argument("--model")
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--held-out", action="store_true")
+    ap.add_argument("--informal", action="store_true", help="everyday-topic tasks (pipeline.informal)")
     ap.add_argument("--no-temperature", action="store_true", help="model rejects temperature")
     ap.add_argument("--max-new", type=int, default=4000)
     ap.add_argument("--workers", type=int, default=4)
@@ -130,13 +132,19 @@ def main() -> None:
     mkey = re.sub(r"[^a-z0-9.]+", "-", a.model.lower()).strip("-")
     if a.held_out != (mkey in UNSEEN_GENERATORS["localgen"]):
         sys.exit(f"--held-out must agree with splits.UNSEEN_GENERATORS for {mkey}")
-    log = RAW / f"api_{mkey}.jsonl"
+    pre = "inf_" if a.informal else ""
+    log = RAW / f"api_{pre}{mkey}.jsonl"
     rows = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
     done = {r["paper_id"] for r in rows if r["finish_reason"] == "stop"}  # truncated: redo
     seed = a.seed + int(hashlib.sha1(mkey.encode()).hexdigest()[:6], 16)  # papers differ per model
-    papers = pick_papers(a.n, held_out_only=a.held_out, seed=seed)
-    todo = [p for p in papers.itertuples() if p.doc_id not in done]
-    ledger = RAW / "api_ledger.json"
+    if a.informal:
+        from .informal import tasks
+        papers = tasks(a.n, mkey, a.held_out, a.seed)
+        todo = [t for t in papers if t["paper_id"] not in done]
+    else:
+        papers = pick_papers(a.n, held_out_only=a.held_out, seed=seed)
+        todo = [p for p in papers.itertuples() if p.doc_id not in done]
+    ledger = RAW / f"api_{pre}ledger.json"
     now = balance(prov, key)
     if not ledger.exists():
         ledger.write_text(json.dumps({"start_balance": now}))
@@ -147,7 +155,12 @@ def main() -> None:
     def one(p) -> None:
         if stop.is_set():
             return
-        msg, tag, temp = prompt_for(mkey, p)
+        if a.informal:
+            msg, tag, temp = p["prompt"], p["tag"], p["temperature"]
+            pid, gid, dom = p["paper_id"], p["group_id"], p["domain"]
+        else:
+            msg, tag, temp = prompt_for(mkey, p)
+            pid, gid, dom = p.doc_id, p.group_id, p.domain
         body = {"model": a.model, "messages": [{"role": "user", "content": msg}],
                 "max_tokens": a.max_new, **MODEL_OPTS.get(a.model, {})}
         if not a.no_temperature:
@@ -161,7 +174,7 @@ def main() -> None:
                 if len(bad) >= 10:
                     stop.set()
             return
-        row = {"paper_id": p.doc_id, "group_id": p.group_id, "domain": p.domain,
+        row = {"paper_id": pid, "group_id": gid, "domain": dom,
                "generator": mkey, "prompt_tag": tag,
                "temperature": float("nan") if a.no_temperature else temp, "text": text,
                "model_requested": a.model, "model_returned": r.get("model"), "provider": prov,
@@ -187,9 +200,9 @@ def main() -> None:
         print("[api] first errors:", bad[:3])
     if rows:
         d = pd.DataFrame(rows)
-        d = d[(d.finish_reason == "stop") & (d.text.str.split().str.len() >= MIN_WORDS)]
+        d = d[(d.finish_reason == "stop") & (d.text.str.split().str.len() >= (25 if a.informal else MIN_WORDS))]
         d = d.drop_duplicates("paper_id", keep="last")
-        out = RAW / f"localgen_{mkey}.parquet"
+        out = RAW / (f"informal_{mkey}.parquet" if a.informal else f"localgen_{mkey}.parquet")
         tmp = out.with_suffix(".tmp")
         d[["paper_id", "group_id", "domain", "generator", "prompt_tag", "temperature",
            "text"]].to_parquet(tmp, index=False)
