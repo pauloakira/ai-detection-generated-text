@@ -39,6 +39,9 @@ TEMPS = (0.7, 0.9, 1.0)
 CHECK_EVERY = 20  # texts between balance reads
 MIN_WORDS = 40  # shorter answers are refusals
 SHORT_SHARE, SHORT_WORDS = 0.4, (80, 150, 250)
+# reasoning models spend max_tokens on hidden reasoning; measured in the 2026-12-04 pilot
+MODEL_OPTS = {"gemini-3.8-flash": {"reasoning_effort": "minimal"},
+              "claude-haiku-5.5": {"reasoning_effort": "minimal"}}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -102,7 +105,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--held-out", action="store_true")
     ap.add_argument("--no-temperature", action="store_true", help="model rejects temperature")
-    ap.add_argument("--max-new", type=int, default=1600)
+    ap.add_argument("--max-new", type=int, default=4000)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=29)
     ap.add_argument("--cap", type=int, default=300_000)
@@ -129,8 +132,9 @@ def main() -> None:
         sys.exit(f"--held-out must agree with splits.UNSEEN_GENERATORS for {mkey}")
     log = RAW / f"api_{mkey}.jsonl"
     rows = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-    done = {r["paper_id"] for r in rows}
-    papers = pick_papers(a.n, held_out_only=a.held_out, seed=a.seed)
+    done = {r["paper_id"] for r in rows if r["finish_reason"] == "stop"}  # truncated: redo
+    seed = a.seed + int(hashlib.sha1(mkey.encode()).hexdigest()[:6], 16)  # papers differ per model
+    papers = pick_papers(a.n, held_out_only=a.held_out, seed=seed)
     todo = [p for p in papers.itertuples() if p.doc_id not in done]
     ledger = RAW / "api_ledger.json"
     now = balance(prov, key)
@@ -145,7 +149,7 @@ def main() -> None:
             return
         msg, tag, temp = prompt_for(mkey, p)
         body = {"model": a.model, "messages": [{"role": "user", "content": msg}],
-                "max_tokens": a.max_new}
+                "max_tokens": a.max_new, **MODEL_OPTS.get(a.model, {})}
         if not a.no_temperature:
             body["temperature"] = temp
         try:
@@ -183,7 +187,8 @@ def main() -> None:
         print("[api] first errors:", bad[:3])
     if rows:
         d = pd.DataFrame(rows)
-        d = d[d.text.str.split().str.len() >= MIN_WORDS]
+        d = d[(d.finish_reason == "stop") & (d.text.str.split().str.len() >= MIN_WORDS)]
+        d = d.drop_duplicates("paper_id", keep="last")
         out = RAW / f"localgen_{mkey}.parquet"
         tmp = out.with_suffix(".tmp")
         d[["paper_id", "group_id", "domain", "generator", "prompt_tag", "temperature",
