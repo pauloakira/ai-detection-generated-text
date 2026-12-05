@@ -1,0 +1,208 @@
+[
+ {
+  "version": "2026.12.0",
+  "global_thresholds": {
+   "0.01": 0.9367588102504038,
+   "0.05": 0.5424895810752347
+  },
+  "bands": [
+   {
+    "band": "40-100",
+    "n": {
+     "test_human": 249,
+     "test_human_academic": 124,
+     "test_human_informal": 125,
+     "test_ai": 1639,
+     "grok": 67,
+     "drlx_gemini_gpt4o": 0
+    },
+    "n_calib_human": 249,
+    "global@0.01": {
+     "threshold": 0.9367588102504038,
+     "test_human": 0.028112449799196786,
+     "test_human_academic": 0.056451612903225805,
+     "test_human_informal": 0.0,
+     "test_ai": 0.6540573520439292,
+     "grok": 0.11940298507462686,
+     "drlx_gemini_gpt4o": null
+    },
+    "band@0.01": {
+     "threshold": 0.9885591206837887,
+     "test_human": 0.008032128514056224,
+     "test_human_academic": 0.016129032258064516,
+     "test_human_informal": 0.0,
+     "test_ai": 0.5057962172056132,
+     "grok": 0.04477611940298507,
+     "drlx_gemini_gpt4o": null
+    },
+    "global@0.05": {
+     "threshold": 0.5424895810752347,
+     "test_human": 0.1927710843373494,
+     "test_human_academic": 0.3387096774193548,
+     "test_human_informal": 0.048,
+     "test_ai": 0.8230628431970713,
+     "grok": 0.4626865671641791,
+     "drlx_gemini_gpt4o": null
+    },
+    "band@0.05": {
+     "threshold": 0.9648097669468977,
+     "test_human": 0.020080321285140562,
+     "test_human_academic": 0.04032258064516129,
+     "test_human_informal": 0.0,
+     "test_ai": 0.6070774862721171,
+     "grok": 0.07462686567164178,
+     "drlx_gemini_gpt4o": null
+    }
+   },
+   {
+    "band": "101-200",
+    "n": {
+     "test_human": 1513,
+     "test_human_academic": 1316,
+     "test_human_informal": 197,
+     "test_ai": 2751,
+     "grok": 85,
+     "drlx_gemini_gpt4o": 3
+    },
+    "n_calib_human": 1427,
+    "global@0.01": {
+     "threshold": 0.9367588102504038,
+     "test_human": 0.01520158625247852,
+     "test_human_academic": 0.017477203647416412,
+     "test_human_informal": 0.0,
+     "test_ai": 0.7793529625590694,
+     "grok": 0.25882352941176473,
+     "drlx_gemini_gpt4o": 0.0
+    },
+    "band@0.01": {
+     "threshold": 0.9762286831557121,
+     "test_human": 0.007270323859881031,
+     "test_human_academic": 0.008358662613981762,
+     "test_human_informal": 0.0,
+     "test_ai": 0.7204652853507816,
+     "grok": 0.17647058823529413,
+     "drlx_gemini_gpt4o": 0.0
+    },
+    "global@0.05": {
+     "threshold": 0.5424895810752347,
+     "test_human": 0.10046265697290152,
+     "test_human_academic": 0.11398176291793313,
+     "test_human_informal": 0.01015228426395939,
+     "test_ai": 0.885859687386405,
+     "grok": 0.5647058823529412,
+     "drlx_gemini_gpt4o": 0.6666666666666666
+    },
+    "band@0.05": {
+     "threshold": 0.731687219704876,
+     "test_human": 0.05816259087904825,
+     "test_human_academic": 0.06610942249240122,
+     "test_human_informal": 0.005076142131979695,
+     "test_ai": 0.8524173027989822,
+     "grok": 0.4470588235294118,
+     "drlx_gemini_gpt4o": 0.0
+    }
+   },
+   {
+    "band": "201-300",
+    "n": {
+     "test_human": 870,
+     "test_human_academic": 788,
+     "test_human_informal": 82,
+     "test_ai": 1019,
+     "grok": 67,
+     "drlx_gemini_gpt4o": 859
+    },
+    "n_calib_human": 795,
+    "global@0.01": {
+     "threshold": 0.9367588102504038,
+     "test_human": 0.006896551724137931,
+     "test_human_academic": 0.007614213197969543,
+     "test_human_informal": 0.0,
+     "test_ai": 0.6997055937193327,
+     "grok": 0.417910447761194,
+     "drlx_gemini_gpt4o": 0.22584400465657742
+    },
+    "band@0.01": {
+     "threshold": 0.9258902801447485,
+     "test_human": 0.008045977011494253,
+     "test_human_academic": 0.008883248730964468,
+     "test_human_informal": 0.0,
+     "test_ai": 0.7095191364082434,
+     "grok": 0.44776119402985076,
+     "drlx_gemini_gpt4o": 0.23748544819557627
+    },
+    "global@0.05": {
+     "threshold": 0.5424895810752347,
+     "test_human": 0.035632183908045977,
+     "test_human_academic": 0.03934010152284264,
+     "test_human_informal": 0.0,
+     "test_ai": 0.8331697742885181,
+     "grok": 0.7014925373134329,
+     "drlx_gemini_gpt4o": 0.5820721769499418
+    },
+    "band@0.05": {
+     "threshold": 0.4923846921065067,
+     "test_human": 0.04482758620689655,
+     "test_human_academic": 0.04949238578680203,
+     "test_human_informal": 0.0,
+     "test_ai": 0.8429833169774289,
+     "grok": 0.746268656716418,
+     "drlx_gemini_gpt4o": 0.6135040745052387
+    }
+   },
+   {
+    "band": "301-400",
+    "n": {
+     "test_human": 4272,
+     "test_human_academic": 4209,
+     "test_human_informal": 63,
+     "test_ai": 3123,
+     "grok": 378,
+     "drlx_gemini_gpt4o": 441
+    },
+    "n_calib_human": 3512,
+    "global@0.01": {
+     "threshold": 0.9367588102504038,
+     "test_human": 0.0032771535580524347,
+     "test_human_academic": 0.003326205749584224,
+     "test_human_informal": 0.0,
+     "test_ai": 0.6820365033621518,
+     "grok": 0.626984126984127,
+     "drlx_gemini_gpt4o": 0.17006802721088435
+    },
+    "band@0.01": {
+     "threshold": 0.678748658922405,
+     "test_human": 0.012640449438202247,
+     "test_human_academic": 0.012829650748396294,
+     "test_human_informal": 0.0,
+     "test_ai": 0.7912263848863272,
+     "grok": 0.7962962962962963,
+     "drlx_gemini_gpt4o": 0.37188208616780044
+    },
+    "global@0.05": {
+     "threshold": 0.5424895810752347,
+     "test_human": 0.019662921348314606,
+     "test_human_academic": 0.019957234497505347,
+     "test_human_informal": 0.0,
+     "test_ai": 0.8216458533461415,
+     "grok": 0.8201058201058201,
+     "drlx_gemini_gpt4o": 0.46258503401360546
+    },
+    "band@0.05": {
+     "threshold": 0.21954971650036406,
+     "test_human": 0.061095505617977525,
+     "test_human_academic": 0.06200997861724875,
+     "test_human_informal": 0.0,
+     "test_ai": 0.8876080691642652,
+     "grok": 0.91005291005291,
+     "drlx_gemini_gpt4o": 0.6507936507936508
+    }
+   }
+  ],
+  "drlx_tpr@0.05_global": 0.5418265541059094,
+  "grok_tpr_global": {
+   "0.01": 0.49413735343383586,
+   "0.05": 0.7303182579564489
+  }
+ }
+]

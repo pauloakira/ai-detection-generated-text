@@ -1,0 +1,101 @@
+"""Length-band operating points and the fine-tune success criteria, for one or more versions.
+
+    python -m pipeline.bands 2026.12.0 2026.12.1   # -> reports/bands_<last>.{json,md}
+
+For each band of window length (words) it reports two things:
+  global   the version's own fused thresholds (what the app applies today)
+  per-band thresholds chosen on split=calib human windows (academic + informal, no attack)
+           of that band only, at 1% and 5% FPR; measured on split=test humans (FPR),
+           held-out grok-4.3 (TPR), and DetectRL-X academic gemini-2.5-flash / gpt-4o (TPR)
+"""
+from __future__ import annotations
+
+import json
+import sys
+
+import numpy as np
+import pandas as pd
+
+from .paths import CALIBRATION, REPORTS
+from .train import threshold_at_fpr
+
+BANDS = [(40, 100), (101, 200), (201, 300), (301, 400)]
+FPRS = (0.01, 0.05)
+
+
+def analyse(version: str) -> dict:
+    sc = pd.read_parquet(CALIBRATION / version / "scores.parquet")
+    cal = json.loads((CALIBRATION / version / "calibration.json").read_text())
+    gthr = {round(o["target_fpr"], 2): o["threshold"] for o in cal["operating_points"]}
+    clean = sc.attack == "none"
+    target = sc.register.isin(["academic", "informal"]) & clean
+    cal_h = sc[(sc.split == "calib") & (sc.label == 0) & target]
+    test_h = sc[(sc.split == "test") & (sc.label == 0) & target]
+    test_h_ac = test_h[test_h.register == "academic"]
+    test_h_inf = test_h[test_h.register == "informal"]
+    grok = sc[(sc.generator == "grok-4.3") & (sc.split == "unseen_gen")]
+    drlx = sc[(sc.source == "detectrl_x") & (sc.split == "unseen_gen") & clean &
+              sc.generator.isin(["gemini-2.5-flash", "gpt-4o"])]
+    sets = {"test_human": test_h, "test_human_academic": test_h_ac,
+            "test_human_informal": test_h_inf, "test_ai": sc[(sc.split == "test") &
+                                                            (sc.label == 1) & target],
+            "grok": grok, "drlx_gemini_gpt4o": drlx}
+    out = {"version": version, "global_thresholds": gthr, "bands": []}
+
+    def rate(d, t):
+        return None if len(d) == 0 else float((d.fused.values >= t).mean())
+
+    for lo, hi in BANDS:
+        inb = lambda d: d[(d.n_words >= lo) & (d.n_words <= hi)]  # noqa: E731
+        rec = {"band": f"{lo}-{hi}", "n": {k: int(len(inb(v))) for k, v in sets.items()},
+               "n_calib_human": int(len(inb(cal_h)))}
+        for f in FPRS:
+            bt = threshold_at_fpr(inb(cal_h).fused.values, f) if len(inb(cal_h)) else None
+            for kind, t in (("global", gthr[f]), ("band", bt)):
+                if t is None:
+                    continue
+                rec[f"{kind}@{f}"] = {"threshold": t, **{k: rate(inb(v), t)
+                                                          for k, v in sets.items()}}
+        out["bands"].append(rec)
+    # whole-length DetectRL-X at the global 5% threshold (success criterion)
+    out["drlx_tpr@0.05_global"] = rate(drlx, gthr[0.05])
+    out["grok_tpr_global"] = {f: rate(grok, gthr[f]) for f in FPRS}
+    return out
+
+
+def _p(x):
+    return "–" if x is None else f"{100 * x:.1f}%"
+
+
+def main(versions: list[str]) -> None:
+    res = [analyse(v) for v in versions]
+    L = ["# Length-band operating points\n", "Windows are banded by length in words. "
+         "`global` = the version's own fused thresholds; `band` = thresholds re-chosen on "
+         "calib human windows of that band only.\n"]
+    for r in res:
+        L.append(f"\n## {r['version']}\n")
+        L.append(f"DetectRL-X academic Gemini-2.5-Flash + GPT-4o TPR at global 5%: "
+                 f"{_p(r['drlx_tpr@0.05_global'])}; held-out Grok TPR at global 1% / 5%: "
+                 f"{_p(r['grok_tpr_global'][0.01])} / {_p(r['grok_tpr_global'][0.05])}\n")
+        L.append("| band | op | thr | human FPR (acad / inf) | test AI TPR | Grok TPR | "
+                 "DRLX TPR | n human / Grok |")
+        L.append("|---|---|---|---|---|---|---|---|")
+        for b in r["bands"]:
+            for f in FPRS:
+                for kind in ("global", "band"):
+                    m = b.get(f"{kind}@{f}")
+                    if not m:
+                        continue
+                    L.append(f"| {b['band']} | {kind} {int(f * 100)}% | {m['threshold']:.3f} | "
+                             f"{_p(m['test_human'])} ({_p(m['test_human_academic'])} / "
+                             f"{_p(m['test_human_informal'])}) | {_p(m['test_ai'])} | "
+                             f"{_p(m['grok'])} | {_p(m['drlx_gemini_gpt4o'])} | "
+                             f"{b['n']['test_human']} / {b['n']['grok']} |")
+    name = versions[-1]
+    (REPORTS / f"bands_{name}.json").write_text(json.dumps(res, indent=1))
+    (REPORTS / f"bands_{name}.md").write_text("\n".join(L) + "\n")
+    print("\n".join(L))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
