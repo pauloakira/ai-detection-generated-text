@@ -2,6 +2,7 @@
 // receives services, never constructs infrastructure.
 
 import { AnalysisService } from '../application/AnalysisService';
+import { DocumentScanService } from '../application/DocumentScan';
 import { HttpDetectorClient, type SidecarConfig } from '../infrastructure/HttpDetectorClient';
 
 // Resolve where the sidecar lives. In the packaged app the Rust shell picks a
@@ -19,10 +20,11 @@ async function resolveSidecar(): Promise<SidecarConfig> {
 
 export interface Container {
   readonly analysis: AnalysisService;
+  readonly documents: DocumentScanService;
 }
 
 export async function buildContainer(): Promise<Container> {
   const config = await resolveSidecar();
   const client = new HttpDetectorClient(config);
-  return { analysis: new AnalysisService(client) };
+  return { analysis: new AnalysisService(client), documents: new DocumentScanService(client) };
 }
