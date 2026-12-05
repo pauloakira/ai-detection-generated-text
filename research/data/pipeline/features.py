@@ -2,6 +2,7 @@
 
     python -m pipeline.features gpt2         # GPT-2 LM features
     python -m pipeline.features modernbert   # ModernBERT detector logits
+    python -m pipeline.features modernbert_ft  # fine-tuned ModernBERT (pipeline.finetune)
 
 GPT-2 (openai-community/gpt2), per window, identical maths to
 research/spikes/runtime/common.py `LMFeatures` + `reduce`:
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -37,6 +39,23 @@ from .textnorm import MAX_TOKENS
 GPT2 = "openai-community/gpt2"
 MODERNBERT = "GeorgeDrayson/modernbert-ai-detection"
 PART = 4096
+
+
+def ft_model_dir() -> Path:
+    """Fine-tuned ModernBERT weights: $AIDETECT_FT_MODEL, else the newest <SSD>/models/modernbert-ft-2*."""
+    import os
+
+    from .paths import SSD
+    if os.environ.get("AIDETECT_FT_MODEL"):
+        return Path(os.environ["AIDETECT_FT_MODEL"])
+    dirs = sorted((SSD / "models").glob("modernbert-ft-2*"))
+    if not dirs:
+        raise FileNotFoundError("no fine-tuned model under <SSD>/models/")
+    return dirs[-1]
+
+
+def repo_for(which: str) -> str:
+    return {"gpt2": GPT2, "modernbert": MODERNBERT}.get(which) or str(ft_model_dir())
 
 
 def _device():
@@ -94,7 +113,7 @@ def run(which: str, batch_tokens: int) -> None:
     if win.empty:
         return
     dev, dtype = _device()
-    repo = GPT2 if which == "gpt2" else MODERNBERT
+    repo = repo_for(which)
     tok = AutoTokenizer.from_pretrained(repo)
     if which == "gpt2":
         model = AutoModelForCausalLM.from_pretrained(repo, dtype=dtype).to(dev).eval()

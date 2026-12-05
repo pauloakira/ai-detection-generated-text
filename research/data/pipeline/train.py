@@ -30,7 +30,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from . import features as F
-from .paths import CALIBRATION, MANIFESTS, WINDOWS
+from .paths import CALIBRATION, DATASETS, MANIFESTS, SSD, WINDOWS
 from .textnorm import MAX_TOKENS, OVERLAP_WORDS, WINDOW_WORDS
 
 SEED = 13
@@ -54,10 +54,10 @@ def dense_pipeline() -> Pipeline:
                      ("clf", LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000))])
 
 
-def load_table() -> pd.DataFrame:
+def load_table(mb: str = "modernbert") -> pd.DataFrame:
     win = pd.read_parquet(WINDOWS / "windows.parquet")
     g = F.load("gpt2")
-    m = F.load("modernbert")
+    m = F.load(mb)
     g["log_likelihood"] = -g["log_ppl"]          # mean token log-likelihood
     m = m.rename(columns={"logit_1_minus_0": "logit"})  # = log(p_ai / (1 - p_ai)), class 1 = AI
     df = win.merge(g, on="win_id", how="inner").merge(m, on="win_id", how="inner")
@@ -65,6 +65,12 @@ def load_table() -> pd.DataFrame:
     informal = df.domain.str.startswith("informal:") | df.domain.isin(
         [f"mage:{g}" for g in MAGE_INFORMAL])
     df["register"] = np.where(df.academic, "academic", np.where(informal, "informal", "other"))
+    # windows the fine-tuned ModernBERT was trained on: its scores there are memorised, so
+    # neither its logistic map nor the fusion may be fitted on them
+    df["ft_seen"] = False
+    if mb != "modernbert":
+        roles = pd.read_parquet(DATASETS / "finetune" / "ft_roles.parquet")
+        df["ft_seen"] = df.win_id.isin(roles.win_id[roles.role == "ft"])
     missing = len(win) - len(df)
     if missing:
         print(f"[train] WARNING {missing} windows lack cached features and are skipped")
@@ -72,9 +78,10 @@ def load_table() -> pd.DataFrame:
 
 
 def fit_detectors(tr: pd.DataFrame) -> dict[str, Pipeline]:
+    mb = tr[~tr.ft_seen]
     models = {
         "lm_features_gpt2": dense_pipeline().fit(tr[GPT2_FEATURES].values, tr.label.values),
-        "modernbert": dense_pipeline().fit(tr[MB_FEATURES].values, tr.label.values),
+        "modernbert": dense_pipeline().fit(mb[MB_FEATURES].values, mb.label.values),
         "classical_tfidf": tfidf_pipeline().fit(tr.text.values, tr.label.values),
     }
     return models
@@ -128,11 +135,13 @@ def sigmoid(x):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default="2026.12.0")
+    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft"],
+                    help="ModernBERT feature set: published checkpoint or our fine-tune")
     a = ap.parse_args()
     out = CALIBRATION / a.version
     out.mkdir(parents=True, exist_ok=True)
 
-    df = load_table()
+    df = load_table(a.mb)
     tr = df[df.split == "train"]
     print(f"[train] train windows: {len(tr)} ({tr.label.mean():.2f} AI)", flush=True)
 
@@ -146,7 +155,9 @@ def main() -> None:
             flush=True)
     # fusion over per-detector probabilities (the backend's FusionCalibration contract)
     fusion = LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)
-    fusion.fit(sigmoid(oof[DETECTORS].values.astype(float)), tr.label.values)
+    fz = ~tr.ft_seen.values
+    print(f"[train] fusion rows: {fz.sum()} (excluded {(~fz).sum()} fine-tune windows)")
+    fusion.fit(sigmoid(oof[DETECTORS].values[fz].astype(float)), tr.label.values[fz])
 
     # ---- final detectors on all training windows ----------------------------------------
     models = fit_detectors(tr)
@@ -218,6 +229,18 @@ def main() -> None:
         return refs.read_text().strip() if refs.exists() else ""
 
     summary = json.loads((MANIFESTS / "windows_summary.json").read_text())
+    if a.mb == "modernbert":
+        mb_source = {"model": F.MODERNBERT, "revision": rev(F.MODERNBERT)}
+    else:
+        import hashlib
+        d = F.ft_model_dir()
+        w = d / "model.safetensors"
+        mb_source = {
+            # path relative to the data root (the backend's MODELS_DIR); not a Hub id
+            "model": str(d.relative_to(SSD)), "revision": "",
+            "model_sha256": hashlib.sha256(w.read_bytes()).hexdigest(),
+            "base_model": F.MODERNBERT, "base_revision": rev(F.MODERNBERT),
+        }
     calib = {
         "version": a.version,
         "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -235,7 +258,7 @@ def main() -> None:
                 "operating_points": det_ops["lm_features_gpt2"],
             },
             "modernbert": {
-                "model": F.MODERNBERT, "revision": rev(F.MODERNBERT),
+                **mb_source,
                 **dense_params(models["modernbert"], MB_FEATURES),
                 "output": "P(AI) = sigmoid(intercept + coef . ((x - mean) / std))",
                 "feature_definitions": "logit = classifier logits[1] - logits[0] "
@@ -256,7 +279,9 @@ def main() -> None:
             "detectors": DETECTORS,
             "coef": fusion.coef_[0].tolist(), "intercept": float(fusion.intercept_[0]),
             "output": "P(AI) = sigmoid(intercept + sum(coef[i] * P_i(AI)))",
-            "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train split",
+            "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train split"
+                         + ("" if a.mb == "modernbert" else
+                            ", excluding the windows the fine-tuned ModernBERT was trained on"),
         },
         "operating_points": fused_ops,
         "operating_points_measured_on": "split=test, academic + informal registers, no attack "

@@ -66,12 +66,12 @@ def reference_vocab(min_count: int = 3) -> set[str]:
     return {w for w, k in c.items() if k >= min_count}
 
 
-def model_features(texts: list[str]) -> pd.DataFrame:
+def model_features(texts: list[str], mb_source: str = "modernbert") -> pd.DataFrame:
     import torch
     from transformers import (AutoModelForCausalLM, AutoModelForSequenceClassification,
                               AutoTokenizer)
 
-    from .features import GPT2, MODERNBERT, _device, gpt2_batch_features
+    from .features import GPT2, MODERNBERT, _device, ft_model_dir, gpt2_batch_features
 
     dev, dtype = _device()
     rows: dict[str, list] = {}
@@ -88,8 +88,9 @@ def model_features(texts: list[str]) -> pd.DataFrame:
         for k, v in gpt2_batch_features(lm, ids.to(dev), mask.to(dev)).items():
             rows.setdefault(k, []).extend(v.tolist())
     del lm
-    mt = AutoTokenizer.from_pretrained(MODERNBERT)
-    mb = AutoModelForSequenceClassification.from_pretrained(MODERNBERT, dtype=dtype).to(dev).eval()
+    mb_repo = MODERNBERT if mb_source == "modernbert" else str(ft_model_dir())
+    mt = AutoTokenizer.from_pretrained(mb_repo)
+    mb = AutoModelForSequenceClassification.from_pretrained(mb_repo, dtype=dtype).to(dev).eval()
     for i in range(0, len(texts), 8):
         enc = mt(texts[i:i + 8], truncation=True, max_length=MAX_TOKENS, padding=True,
                  return_tensors="pt").to(dev)
@@ -147,7 +148,7 @@ def main() -> None:
     cal = json.loads((base / "calibration.json").read_text())
     ws = pd.DataFrame(json.loads(a.windows.read_text()))
     texts = [normalise(t) for t in ws.text]
-    f = model_features(texts)
+    f = model_features(texts, "modernbert_ft" if cal["detectors"]["modernbert"].get("model_sha256") else "modernbert")
     from transformers import AutoTokenizer
 
     from .features import GPT2

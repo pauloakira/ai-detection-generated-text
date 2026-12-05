@@ -122,7 +122,8 @@ def rescore(path: Path, n: int) -> float:
     sc = pd.read_parquet(path.parent / "scores.parquet").sample(n, random_state=0)
     win = pd.read_parquet(WINDOWS / "windows.parquet", columns=["win_id", "text"])
     df = sc[["win_id", "fused"]].merge(win, on="win_id").merge(load("gpt2"), on="win_id") \
-        .merge(load("modernbert"), on="win_id")
+        .merge(load("modernbert_ft" if cal["detectors"]["modernbert"].get("model_sha256")
+                    else "modernbert"), on="win_id")
 
     df["log_likelihood"] = -df["log_ppl"]
     df["logit"] = df["logit_1_minus_0"]

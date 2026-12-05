@@ -20,3 +20,7 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[project.optional-dependencies]
+# rented-GPU fine-tune (pipeline.finetune_modal); the training code itself needs only torch
+gpu = ["modal>=1.7"]
