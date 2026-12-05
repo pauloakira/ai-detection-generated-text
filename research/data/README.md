@@ -25,8 +25,14 @@ read once (step 2). Times are for an M3 Max with the SSD on USB 2.0.
 python -m pipeline.fetch                         # 1. download corpora + generator models (~16.5 GB, network)
 python -m pipeline.extract                       # 2. raw -> <SSD>/datasets/docs/*.parquet (unified schema)
 python -m pipeline.generate qwen --n 1500 --batch 16   # 3. long-form AI text, training generator (~1.5 h)
-python -m pipeline.generate phi  --n 500  --batch 8    #    held-out generator (~1 h)
-python -m pipeline.extract localgen              #    add the generations as documents
+python -m pipeline.generate phi  --n 500  --batch 8    #    held-out generator (stopped at 80)
+# 3b. API generations (Poe, paid: needs POE_API_KEY and --pay; see reports/api_generation.md)
+python -m pipeline.generate_api --model llama-4-maverick --n 600 --pay   # likewise claude-haiku-5.5,
+                                                 #    gemini-3.8-flash, gpt-5.4-mini (600 each)
+python -m pipeline.generate_api --model grok-4.3 --n 400 --held-out --pay
+python -m pipeline.generate_api --informal --model gpt-5.4 --n 270 --pay --cap 86000   # and
+                                                 #    claude-sonnet-5.5 240; grok-4.3 55 --held-out
+python -m pipeline.extract mage localgen informal #    add the generations + informal MAGE humans
 python -m pipeline.build                         # 4. normalise, dedupe, split by document, window
 python -m pipeline.features gpt2                 # 5. GPT-2 LM features per window (~40 min, cached)
 python -m pipeline.features modernbert           #    ModernBERT logits per window (cached)
@@ -48,6 +54,11 @@ re-calibrating takes a few minutes.
 | `pipeline/fetch.py` | Source list (URL, licence, role) and downloads; writes `manifests/downloads.json` |
 | `pipeline/extract.py` | Per-source filtering/sampling into one document schema |
 | `pipeline/generate.py` | Local long-form AI academic text, paired with peS2o papers |
+| `pipeline/generate_api.py` | Same prompts through Poe / OpenRouter (resumable, retries, point cap; billed only with `--pay`) |
+| `pipeline/informal.py` | Informal-register tasks (everyday topics, formats, lengths) |
+| `pipeline/zeroshot.py` | GPT-2 vs Qwen2.5-1.5B / Binoculars zero-shot comparison (diagnostic) |
+| `pipeline/diagnose.py` | Score an external document's windows read-only (scratch output only) |
+| `pipeline/publish.py` | Copy a validated version to the folder the app loads |
 | `pipeline/splits.py` | Document-level split rules (train / calib / test / unseen_domain / unseen_gen / adversarial) |
 | `pipeline/build.py` | Dedupe, window, write `<SSD>/datasets/windows/windows.parquet` |
 | `pipeline/features.py` | Batched GPT-2 / ModernBERT feature extraction on MPS |

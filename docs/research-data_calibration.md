@@ -10,13 +10,12 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > windows of one document are correlated, so confidence intervals resample documents.
 > Anything not measured is marked **unmeasured**.
 
-> **DRAFT (2026-12-02) — interim.** The final calibration (`2026.12.0`) has not been trained
-> yet: Qwen generation is complete (1,500) but the held-out Phi-3.5 set is at 80 / 500. The only measured numbers so far are for the preliminary calibration
-> `pre-localgen` (no long-form AI text, so window length is still confounded with the label):
-> [`research/data/reports/eval_pre-localgen.md`](../research/data/reports/eval_pre-localgen.md).
-> **Its adversarial rows are void**: machine-paraphrased human text was counted as human (fixed
-> in the code since).
-> Sections 5–7 (evaluation, thesis diagnosis, weaknesses) are not written yet.
+> **Calibration `2026.12.0` (2026-12-05).** Trained, evaluated, validated against the contract
+> and published to `<SSD>/calibration/2026.12.0/`. Full tables:
+> [`research/data/reports/eval_2026.12.0.md`](../research/data/reports/eval_2026.12.0.md).
+> **Bottom line (§7): recalibration is not enough.** Long academic windows are detected well;
+> short passages and informal text from current models are not (the user's AI notes: 0 of 6).
+> The earlier interim calibration `pre-localgen` is superseded; its adversarial rows were void.
 
 ---
 
@@ -26,9 +25,10 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 
 | Source | What | Licence | Used for |
 |---|---|---|---|
-| peS2o via Common Pile (`common-pile/peS2o_filtered`, 2 of 93 shards) | Full texts of open-access papers, `created` < 2022-11-01, ≥ 1,500 words; 4,000 papers sampled with ≤ 333 per field of study (24 fields) | ODC-By collection; per-paper open licence (mostly CC-BY) | train / calib / test; 4 humanities fields held out as **unseen domain** |
+| peS2o via Common Pile (`common-pile/peS2o_filtered`, 2 of 93 shards) | Full texts of open-access papers, `created` < 2022-11-01, ≥ 1,500 words; 4,000 papers sampled with ≤ 333 per field of study (24 fields) | ODC-By collection; per-paper open licence (CC-BY 3,780; CC-BY-SA 185; CC0 27; public domain 8) | train / calib / test; 4 humanities fields held out as **unseen domain** |
 | French PhD theses (`Zenodo-ML/Doctoral-Theses-France-1985-2025`) | English abstracts of theses defended before 2022; 3,000 sampled | CC-BY-4.0 | train / calib / test (real thesis prose, mostly by non-native English writers) |
 | Human sides of RAID abstracts, MAGE `sci_gen`, DetectRL-X | Benchmark human texts | MIT / Apache-2.0 / MIT | as their AI counterparts |
+| MAGE informal genres (ELI5, CMV, WritingPrompts, TL;DR from Reddit; Yelp; ROCStories) | Human side of the **informal** register: 1,774 texts sampled from MAGE train / valid / test, length-matched to the informal AI texts (median 155 vs 152 words); all sources predate 2023 | Apache-2.0 | train / calib / test (MAGE's own split) |
 
 **Why not real English thesis full texts?** No openly licensed bulk corpus of English thesis
 full texts was found on the Hugging Face Hub; the one dissertation corpus with a clear licence
@@ -44,7 +44,9 @@ mostly removed), not text extracted from a thesis PDF by the app — see §6.
 | RAID (`liamdugan/raid`, abstracts rows of the Hub parquet conversion) | 11: GPT-2, GPT-3, ChatGPT, GPT-4, Llama-2-chat, Mistral(-chat), MPT(-chat), Cohere(-chat) | arXiv abstracts (1,766 human sources) | MIT | train / calib / test; GPT-4 + Cohere-chat held out; 8 attacks |
 | MAGE (`yaful/MAGE`) | 27 (OPT, LLaMA, FLAN-T5, GPT-3.5, GLM-130B, …) | `sci_gen` (scientific) for fitting; 9 other genres as unseen domain; GPT-4 OOD + paraphrase sets | Apache-2.0 | all splits (MAGE's own train/valid/test) |
 | DetectRL-X (`WUJUNCHAO/DetectRL-X`, English) | DeepSeek-V3, Gemini-2.5-Flash, GPT-4o, Qwen-Max | Academic (unseen generator), News/Novel/SEO/Webtext/Wiki (unseen domain), decoder paraphrase + LLM polishing (adversarial) | MIT | **never used for fitting** |
-| Local generations (this pipeline) | Qwen2.5-1.5B-Instruct (Apache-2.0); Phi-3.5-mini-instruct (MIT, **held out**) | ~550-word sections (intro, discussion, literature review, …) written from the title + abstract of a peS2o paper | model licences | long AI windows paired with their human paper |
+| Local generations (this pipeline) | Qwen2.5-1.5B-Instruct 1,500 (Apache-2.0); Phi-3.5-mini-instruct 80 (MIT, **held out**; run stopped at 80) | ~550-word sections (intro, discussion, literature review, …) written from the title + abstract of a peS2o paper | model licences | long AI windows paired with their human paper |
+| API generations, academic (Poe, 2026-12-04) | `gpt-5.4-mini` 603, `gemini-3.8-flash` 600, `claude-haiku-5.5` 599, `llama-4-maverick` 600; **`grok-4.3` 405 held out** | same prompts as the local generations; 40 % ask for 80 / 150 / 250 words instead of 550 | provider terms (not reviewed) | modern generators, short and long |
+| API generations, informal (Poe, 2026-12-04) | `gpt-5.4` 270, `claude-sonnet-5.5` 240; **`grok-4.3` 55 held out** | notes, study notes, summaries, how-tos, e-mails, diary-style reflections on everyday topics written in `pipeline/informal.py`; 40–400 words, plain / bulleted / headed | provider terms (not reviewed) | the informal register (§5.3) |
 
 **Why local generations.** Benchmark AI texts are short (RAID median 90–300 words) while the
 app scores 400-word windows. Without long AI text, *window length alone* separates the classes
@@ -66,6 +68,11 @@ paper and the AI text written from its abstract never straddle train and test.
 | German dissertations (CC0) | Gated (manual approval), German |
 
 Total downloaded: 16.4 GB (datasets 5.7 GB + two generator models 10.7 GB), under the 20 GB budget.
+API generation: 281,784 Poe points for 3,372 texts (record:
+[`reports/api_generation.md`](../research/data/reports/api_generation.md)). Only titles and
+abstracts of open-access papers and self-written everyday topics were sent. Mistral Large 4,
+Kimi K2.6 and Gemini 3.1 Pro were tried and dropped: hidden reasoning used the whole output
+budget and no text came back.
 
 ---
 
@@ -101,8 +108,12 @@ assigned by a hash so re-runs are identical:
 | calib (25 %) | **human windows only** choose the thresholds |
 | test (30 %) | in-distribution test: seen fields and generators, no attack |
 | unseen_domain | peS2o history / philosophy / art / law (human + local AI from them); MAGE non-scientific genres; DetectRL-X non-academic domains |
-| unseen_gen | RAID GPT-4 and Cohere-chat; Phi-3.5-mini; MAGE GPT-4 OOD; DetectRL-X (GPT-4o, DeepSeek-V3, Gemini-2.5-Flash, Qwen-Max) |
+| unseen_gen | RAID GPT-4 and Cohere-chat; Phi-3.5-mini; **Grok-4.3** (academic and informal); MAGE GPT-4 OOD; DetectRL-X (GPT-4o, DeepSeek-V3, Gemini-2.5-Flash, Qwen-Max) |
 | adversarial | RAID homoglyph, zero-width, whitespace, upper/lower, synonym, paraphrase, misspelling, article deletion (test-split sources only); DetectRL-X decoder paraphrase and LLM polishing (its test rows only); MAGE GPT-3.5 paraphrase |
+
+`grok-4.3` (both batches), Phi-3.5, RAID GPT-4 / Cohere-chat, MAGE GPT-4 OOD and DetectRL-X are
+never fitted on. The six MAGE informal genres are now **seen** (train / calib / test); the other
+MAGE genres stay unseen-domain.
 
 Clean documents are deduplicated on normalised, lower-cased text (5 exact duplicates removed);
 attacked copies are kept even when normalisation turns them back into the clean text — that is
@@ -117,8 +128,183 @@ the normaliser's measured effect. peS2o papers contribute ≤ 4 random windows e
 | `modernbert` | `logit` = logits[1] − logits[0] of `GeorgeDrayson/modernbert-ai-detection` | standard scaler + logistic regression (Platt scaling) |
 | fusion | the three detector probabilities | logistic regression fitted on **out-of-fold** probabilities (5-fold GroupKFold on train) |
 
-Thresholds: the smallest fused P(AI) whose false-positive rate on **human academic calib
-windows** is ≤ 1 % and ≤ 5 %. Sensitivity and specificity at those thresholds are then measured
-on the untouched test split with 95 % CIs from a 1,000-draw bootstrap over documents.
+Thresholds: for each register (academic, informal) the smallest fused P(AI) whose
+false-positive rate on that register's **human calib windows** is ≤ 1 % and ≤ 5 %; the stricter
+of the two is used (`calib_fpr_by_register` in the JSON). Sensitivity and specificity at those
+thresholds are then measured on the untouched test split (academic + informal) with 95 % CIs
+from a 1,000-draw bootstrap over documents.
 
-<!-- EVAL -->
+Result (`2026.12.0`, 25,647 training windows, 60 % AI; calib humans 5,530 academic + 453
+informal windows): thresholds **0.937 (1 %)** and **0.542 (5 %)**; fusion
+`P = sigmoid(−8.00 + 1.63·P_gpt2 + 5.75·P_modernbert + 8.96·P_tfidf)`. Out-of-fold AUROC on train:
+TF-IDF 0.968–0.973, ModernBERT 0.844–0.864, GPT-2 0.711–0.734. The academic threshold is the
+binding one in both cases (informal calib FPR at it: 0.2 % and 0.9 %).
+
+Contract check: `pipeline.validate --rescore 2000` passes (max |ΔP| 1.3 × 10⁻⁷ re-scoring from
+JSON + joblib), and the app's own `parse_calibration` (PR #1, `c795592`) loads it with
+`calibrated = True`, no missing detectors and `cascade_tfidf` ignored (cascade off, fail-safe).
+
+---
+
+## 5. Evaluation (`2026.12.0`)
+
+Windows (not documents) are counted; CIs resample documents. "TPR @1 %" means at the
+calibrated 1 % threshold (0.937), "@5 %" at the 5 % threshold (0.542). FPR is measured, not
+assumed. Generated by `pipeline.evaluate`; every table: `reports/eval_2026.12.0.md`.
+
+### 5.1 Main test sets, fused model
+
+| Test set | n human | n AI | AUROC | TPR @1 % | FPR @1 % | TPR @5 % | FPR @5 % |
+|---|---|---|---|---|---|---|---|
+| In-domain academic, all lengths | 6,437 | 7,478 | 0.982 | 79.4 % | 0.8 % | 91.8 % | 4.8 % |
+| In-domain academic, full 400-word windows | 4,094 | 1,997 | 0.985 | 75.1 % | 0.3 % | 89.5 % | 2.0 % |
+| Academic + informal (the operating-point set) | 6,904 | 8,532 | 0.967 | 71.0 % | 0.7 % | 84.4 % | 4.6 % |
+| Informal register | 467 | 1,054 | 0.949 | 11.6 % | 0.0 % | 32.2 % | 1.7 % |
+| Unseen generators (all) | 9,932 | 6,298 | 0.953 | 50.5 % | 0.6 % | 72.5 % | 3.5 % |
+| Unseen generators, full academic windows | 4,094 | 753 | 0.980 | 66.5 % | 0.3 % | 84.7 % | 2.0 % |
+| **Grok-4.3 academic (held out)** | 6,437 | 542 | 0.943 | 50.6 % | 0.8 % | 73.8 % | 4.8 % |
+| **Grok-4.3 informal (held out)** | 467 | 55 | 0.967 | 38.2 % | 0.0 % | 65.5 % | 1.7 % |
+| Unseen academic fields (history, philosophy, art, law) | 2,744 | 1,124 | 0.966 | 54.1 % | 0.1 % | 72.9 % | 0.9 % |
+| Unseen domain (all, incl. non-academic genres) | 5,088 | 3,592 | 0.826 | 24.1 % | 0.7 % | 43.8 % | 4.3 % |
+| Adversarial (attacked AI and human) | 10,070 | 12,261 | 0.855 | 57.6 % | 1.4 % | 69.9 % | 7.0 % |
+
+Per detector on the in-domain set (AUROC / TPR @1 % / ECE): TF-IDF 0.966 / 61.9 % / 0.037;
+GPT-2 LM features 0.747 / 4.7 % / 0.115; ModernBERT 0.833 / 3.1 % / 0.082; fused 0.982 /
+79.4 % / 0.009. The fusion is mostly TF-IDF (coefficient 8.96 vs 5.75 and 1.63). On Grok-4.3 the
+GPT-2 detector is *inverted* (AUROC 0.255 academic, 0.288 informal): current models' text is
+less predictable for GPT-2 than the training generators'.
+
+### 5.2 By generator (AI windows, TPR at the fused thresholds)
+
+| Generator | split | n | TPR @1 % | TPR @5 % |
+|---|---|---|---|---|
+| Qwen2.5-1.5B (local) | test | 675 | 92.9 % | 97.9 % |
+| Llama 4 Maverick | test | 242 | 85.5 % | 96.7 % |
+| Gemini 3.8 Flash | test | 224 | 53.1 % | 85.7 % |
+| GPT-5.4-mini | test | 268 | 52.2 % | 80.2 % |
+| Claude Haiku 5.5 | test | 226 | 16.4 % | 43.4 % |
+| GPT-5.4, informal | test | 83 | 21.7 % | 54.2 % |
+| Claude Sonnet 5.5, informal | test | 60 | 23.3 % | 48.3 % |
+| Grok-4.3 academic | unseen_gen | 542 | 50.6 % | 73.8 % |
+| Grok-4.3 informal | unseen_gen | 55 | 38.2 % | 65.5 % |
+| Phi-3.5-mini | unseen_gen | 159 | 100 % | 100 % |
+| DetectRL-X Qwen-Max | unseen_gen | 803 | 55.0 % | 81.8 % |
+| DetectRL-X DeepSeek-V3 | unseen_gen | 651 | 41.5 % | 67.1 % |
+| DetectRL-X GPT-4o | unseen_gen | 650 | 33.4 % | 62.3 % |
+| DetectRL-X Gemini-2.5-Flash | unseen_gen | 653 | 8.0 % | 46.1 % |
+| MAGE GPT-4 (OOD) | unseen_gen | 805 | 10.3 % | 33.8 % |
+
+### 5.3 Informal register and window length
+
+Informal test humans are almost never flagged (FPR 0.0 % @1 %, 1.7 % @5 %; by genre @5 %: CMV
+0.0 %, Yelp 0.0 %, ELI5 1.1 %, WritingPrompts 1.2 %, TL;DR 7.2 %). The models separate the
+classes (fused AUROC 0.957 for current-model informal AI vs informal humans), but the thresholds
+are set by academic humans, so informal recall is low.
+
+By window length (test, academic + informal; Grok rows use the same humans):
+
+| Words | n human | n AI | AUROC | TPR @1 % | FPR @1 % | TPR @5 % | FPR @5 % | Grok TPR @1 % / @5 % (n) |
+|---|---|---|---|---|---|---|---|---|
+| 40–100 | 249 | 1,639 | 0.916 | 65.4 % | 2.8 % | 82.3 % | **19.3 %** | 11.9 % / 46.3 % (67) |
+| 101–200 | 1,513 | 2,751 | 0.963 | 77.9 % | 1.5 % | 88.6 % | 10.0 % | 25.9 % / 56.5 % (85) |
+| 201–300 | 870 | 1,019 | 0.975 | 70.0 % | 0.7 % | 83.3 % | 3.6 % | 41.8 % / 70.1 % (67) |
+| 301–399 | 148 | 830 | 0.990 | 72.4 % | 0.7 % | 84.3 % | 1.4 % | 57.4 % / 79.2 % (101) |
+| 400 | 4,124 | 2,293 | 0.969 | 66.7 % | 0.3 % | 81.4 % | 2.0 % | 64.6 % / 83.0 % (277) |
+
+Short human **academic** windows are over-flagged (≤ 100 words: 33.9 % @5 %, mostly MAGE
+`sci_gen` abstracts; 101–200: 11.4 %), while short AI recall on the training generators looks
+high because those AI windows include old benchmark generators. With honest per-band thresholds
+(chosen on calib humans per length band, stricter register), modern AI recall at ≤ 100 words
+is 2–15 % and at 101–200 words 6–41 %:
+
+| Band | target | threshold | test FPR academic / informal | TPR Poe informal | TPR Poe academic | TPR Grok (n) |
+|---|---|---|---|---|---|---|
+| ≤ 100 | 1 % | 0.991 | 0.0 % / 0.0 % | 2.1 % | 11.1 % | 1.5 % (67) |
+| ≤ 100 | 5 % | 0.981 | 2.4 % / 0.0 % | 10.6 % | 14.8 % | 6.0 % (67) |
+| 101–200 | 5 % | 0.798 | 4.9 % / 0.5 % | 30.6 % | 41.1 % | 37.6 % (85) |
+| 201–300 | 5 % | 0.536 | 4.1 % / 0.0 % | 41.4 % | 69.6 % | 70.1 % (67) |
+| 301–400 | 5 % | 0.222 | 6.1 % / 0.0 % | 66.7 % | 90.0 % | 91.0 % (378) |
+
+(Poe academic excludes Qwen; this table is an analysis, not in the published JSON.)
+
+### 5.4 Human false positives by domain (fused, @5 % threshold, 95 % CI)
+
+French thesis abstracts 0.2 % (0.0–0.5, 974 windows); peS2o mathematics 4.7 % (1.9–7.3),
+physics 3.5 % (1.3–6.6), engineering 5.0 % (1.5–9.0), computer science 8.6 % (4.3–14.2);
+unseen fields history 0.1 %, philosophy 1.2 %; RAID arXiv abstracts 12.1 % (9.2–15.0); MAGE
+`sci_gen` 15.9 % (13.6–18.3); DetectRL-X news 0.2 %.
+
+### 5.5 Cheap vs expensive stages
+
+TF-IDF vs fused flags at 5 %: agreement 90.2 %, Cohen κ 0.805 (in-domain). TF-IDF vs ModernBERT:
+κ 0.047; vs GPT-2: κ 0.243. Cascade (`cascade_tfidf`: low 0.171 = 1 % of calib AI below, high 0.900 = 0.5 % calib human FPR):
+39.7 % of in-domain windows go to the expensive stage, TPR 80.1 % / FPR 1.0 % at the 1 % threshold
+(fused only: 79.4 % / 0.8 %); unseen generators 55.5 % / 0.7 % (fused only 50.5 % / 0.6 %).
+
+## 6. The user's two documents (read-only)
+
+Windows from the app's own extractor (PR #1), scored with `pipeline.diagnose` against
+`2026.12.0`; nothing from either document entered the datasets, git or any API.
+
+**AI-written notes** (6 passages, 48–238 words): **0 of 6 caught** at either threshold. Fused
+P(AI) 0.001–0.021 (5 % threshold 0.542). All three detectors call them human: TF-IDF 0.03–0.26,
+ModernBERT 0.02–0.44, GPT-2 0.12–0.42.
+
+**Human thesis** (163 windows, 162 of 400 words): **3.1 % likely AI** (≥ 0.937) and **9.2 %
+uncertain** (0.542–0.937); median P(AI) 0.116. Expected on human academic 400-word test windows:
+0.3 % and 1.7 %, so the thesis is still over-flagged about 4–6× (maths-heavy PDF text, closest to
+the peS2o CS / engineering rows above). Earlier on the same PDF the app's uncalibrated defaults
+gave 21.5 % likely AI and 57.7 % uncertain.
+
+## 7. Known weaknesses, and what would fix them
+
+**Recalibration is not enough for the user's use case.** With the detectors frozen (GPT-2
+features, an off-the-shelf ModernBERT detector, TF-IDF), current models are detected reliably
+only in long academic windows (301–400 words: 90–91 % TPR for Poe academic and Grok-4.3 at a 5 % per-band FPR). Short passages
+(≤ 200 words) and informal text from current models are mostly missed, and the user's notes are
+missed completely. No threshold choice fixes this: §5.3 shows the separation is not there.
+
+1. **Short text.** Human academic windows ≤ 100 words are flagged at 33.9 % (5 % threshold),
+   and modern-AI recall there is ≤ 15 % at an honest threshold. Fix: fine-tune (below) plus
+   length-band operating points in the contract.
+2. **Informal register.** Thresholds are bound by academic humans; informal recall is 32 % @5 %.
+   Fix: fine-tuning on the informal class; optionally register-aware thresholds (the app would
+   need to know or estimate the register).
+3. **Source artefacts in TF-IDF.** Top AI features include "abstract", "arxiv", "paper"; top
+   human features "table", "figure", "et al", "thesis". Long human text comes from Grobid papers
+   and thesis abstracts, and the generation prompts mention papers. A thesis mentioning "table"
+   or "figure" looks more human for this reason alone. Fix: mask these tokens or train on
+   section text with figure/table references removed on both sides.
+4. **GPT-2 features are near-useless on current models** (inverted on Grok-4.3) and add little
+   to the fusion. Fix: drop them or replace them in a fine-tuned model.
+5. **Human academic text is Grobid-extracted**, not PDF-extracted by the app; the thesis
+   over-flagging (§6) is partly that domain gap. Fix: human thesis PDFs run through the app's
+   own extractor (needs openly licensed English theses; none found on the Hub, §1.1).
+6. **Small sets.** Grok informal n = 55, Phi n = 80 documents, one AI document and one human
+   document from the user. MPS-fp16 vs CPU-fp32 feature offset: **unmeasured** in thresholds.
+7. **Calibration error** on informal text is high (fused ECE 0.413): P(AI) there is not a
+   probability.
+
+### Fine-tuning proposal (not run; the user decides)
+
+- **Model:** fine-tune `GeorgeDrayson/modernbert-ai-detection` (149.6 M parameters) end to end
+  as a binary classifier; keep TF-IDF as the cheap stage; drop or keep GPT-2 in the fusion by
+  measured gain.
+- **Data:** the existing train split only (25,647 windows: Poe academic and informal, Qwen,
+  MAGE/RAID; peS2o, thesis abstracts and MAGE informal humans), plus random 40–200-word crops of
+  every long window on both sides so short text is seen in training. Held out exactly as now:
+  Grok-4.3, Phi-3.5, DetectRL-X, MAGE GPT-4, RAID GPT-4 / Cohere, unseen fields. Thresholds from
+  calib humans, per length band and register (contract addition: `operating_points` keyed by
+  length band; the backend picks the band by window word count).
+- **Runtime on this Mac (measured, MPS bf16 autocast, 8 steps):** 1.46 s per step at batch 16 ×
+  512 tokens (10.9 windows/s) and 1.32 s at 32 × 256 (24.2 windows/s); ~15 GB GPU memory. Two
+  epochs over ~40,000 windows (with crops) ≈ 1.0–1.5 h, plus ~20 min to re-score all 92k
+  windows (ModernBERT inference ran at 51–94 windows/s), then retrain the fusion (minutes).
+- **Success means:** on held-out Grok-4.3, TPR ≥ 60 % at the 1 % threshold for windows of
+  101–400 words in both registers and ≥ 40 % at 40–100 words, with measured human FPR ≤ 1 % / 5 %
+  per length band in both registers; DetectRL-X Gemini-2.5-Flash and GPT-4o TPR @5 % ≥ 70 %; the
+  thesis ≤ 5 % of windows at or above the 5 % threshold; and at least 4 of the 6 note passages at
+  or above it (weak evidence: one document).
+- **Risk:** over-fitting to the five training generators' style; the held-out Grok and
+  DetectRL-X numbers are the check.
+
