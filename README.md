@@ -52,7 +52,11 @@ If `MODELS_DIR` or a model is missing, the app stays on Lite and says so.
 `research/data`) turns scores into calibrated probabilities with operating points at 1 % and
 5 % FPR. The newest valid file by its `created` field is used. It applies only when every detector
 in its fitted fusion can run (TF-IDF needs scikit-learn, part of the `transformers` extra);
-otherwise results are labelled **uncalibrated** and must not be read as evidence. Other settings:
+otherwise results are labelled **uncalibrated** and must not be read as evidence. A calibration
+fitted on locally fine-tuned ModernBERT weights names them with `detectors.modernbert.model`
+(a folder relative to `MODELS_DIR`) and `model_sha256` (of its `model.safetensors`); the app loads
+that folder only if the hash matches, and otherwise reports ModernBERT unavailable (so results read
+uncalibrated) with the reason in `GET /models/status`. Other settings:
 `DEVICE` (auto/cpu/mps), `INFERENCE_BATCH` (default 8), `LOAD_MODELS=0`, `CALIBRATION_VERSION`,
 `MAX_UPLOAD_MB` (default 50) — see `backend/app/infrastructure/settings.py`.
 

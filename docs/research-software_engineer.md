@@ -439,6 +439,7 @@ Lightweight ADR entries — append as the project evolves (mirrors `pretty-markd
 | 2026-12-02 | **PDF structure comes from fonts and the outline, not characters** | LaTeX maths fonts map `=` to `“` and `∈` to `P`, so a character filter cannot see equations; bookmarks give exact chapters. Patterns are the fallback |
 | 2026-12-02 | **"Calibrated" is claimed only when every detector in the fitted fusion can run**; newest calibration is picked by `created`, not by name | A preliminary file was labelled active while TF-IDF was missing, so thresholds met an unrelated score. Names do not sort (`pre-localgen` > `2026.12.0`) |
 | 2026-12-02 | **Windows with under half word-like tokens are "not scorable"** and left out of every share | Excludes 0.05 % (test) / 0.14 % (calib) of human calibration windows |
+| 2026-12-05 | **Local fine-tuned weights are loaded only when their sha256 matches the calibration** (`detectors.modernbert.model` + `model_sha256`; path must stay inside `MODELS_DIR`) | A calibration is fitted on one set of weights; scoring other weights under it would show fitted thresholds that do not apply. A missing folder or mismatch makes ModernBERT unavailable, so the fusion is incomplete and the report says uncalibrated. Hashing ~600 MB over the USB 2.0 SSD costs ~15 s once per start, in the background loader |
 | 2026-07-21 | **Training stays in `research/`; app ships versioned artifacts and only infers** | Separate offline training from the request path; reproducible verdicts (§6) |
 
 ---
