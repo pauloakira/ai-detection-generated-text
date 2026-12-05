@@ -23,6 +23,12 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > miss: short windows (Grok 29.9 % at 0–100 words, against a 40 % target), human false positives
 > on unfamiliar text (thesis 14.7 % at the 5 % threshold), and the AI notes (still 0 of 6). It is
 > not published until the app can load local weights (§8.5).
+>
+> **Calibration `2026.12.2` (2026-12-05, staging only, §8.7).** The same models as 2026.12.1,
+> but the thresholds must also hold on half of the unseen-domain human documents. Held-out
+> unfamiliar human FPR is back to 1.2 % / 4.7 % (2026.12.0: 1.0 % / 4.5 %), with detection far
+> above 2026.12.0. The thesis, scored as a pure test, is at 6.7 % (target 5 % or fewer). The
+> notes are still 0 of 6, and short-window recall at an honest 1 % FPR is no better than in 2026.12.0.
 
 ---
 
@@ -430,3 +436,57 @@ notes (`data-engineer_modernbert-ft-loader-contract.md`).
    (short, structured personal notes) rather than a threshold problem. Closing it needs
    examples of that style from current models, which also means generation spend. It is not
    proposed without the user's go-ahead, and nothing from the notes may be used as training data.
+
+### 8.7 Thresholds that hold on unfamiliar human text (`2026.12.2`)
+
+`python -m pipeline.train --version 2026.12.2 --mb modernbert_ft --ood-calib` uses the same
+models and fusion as 2026.12.1. Half of the unseen-domain human documents (by a hash of
+`group_id`: 2,495 windows from 12 domains, including DetectRL-X news/webtext/SEO/wiki/novel,
+MAGE SQuAD/XSum/HellaSwag and the held-out peS2o fields) move to `split = calib_ood` and form a
+third threshold pool, "unfamiliar". Each threshold is the stricter of the academic, informal and
+unfamiliar ones. The other half (2,593 windows) stays in evaluation, and Grok-4.3 stays entirely
+held out. The user's thesis and notes were not used to choose anything; they were scored
+afterwards as a pure test.
+
+Thresholds: 0.967 (1 %) and 0.780 (5 %). In 2026.12.1 they were 0.946 and 0.117. The
+unfamiliar pool sets both.
+
+**Held-out unseen-domain humans** (the same 2,593 windows for every version; FPR at the 1 % / 5 % threshold):
+
+| | 2026.12.0 | 2026.12.1 | 2026.12.2 |
+|---|---|---|---|
+| All | 1.0 / 4.5 % | 2.0 / 7.9 % | 1.2 / 4.7 % |
+| DetectRL-X webtext | 8.3 / 32.1 % | 18.6 / 55.8 % | 12.2 / 39.1 % |
+| DetectRL-X SEO | 5.3 / 24.3 % | 11.2 / 33.6 % | 6.6 / 21.7 % |
+
+**Main sets, fused** (TPR / FPR at the 1 % and 5 % thresholds):
+
+| Set | 2026.12.0 | 2026.12.2 |
+|---|---|---|
+| In-domain academic | 79.4 / 0.8 %, 91.8 / 4.8 % | 89.3 / 0.6 %, 96.9 / 1.7 % |
+| Academic + informal | 71.0 / 0.7 %, 84.4 / 4.6 % | 81.6 / 0.6 %, 95.6 / 1.8 % |
+| Informal | 11.6 / 0.0 %, 32.2 / 1.7 % | 27.1 / 0.2 %, 86.4 / 3.2 % |
+| Grok-4.3 academic (held out) | 50.6 %, 73.8 % | 87.8 %, 98.5 % |
+| Grok-4.3 informal (held out) | 38.2 %, 65.5 % | 70.9 %, 98.2 % |
+| Adversarial | 57.6 / 1.4 %, 69.9 / 7.0 % | 66.8 / 0.9 %, 78.7 / 2.9 % |
+
+Human FPR at the 5 % threshold, arXiv abstracts: 12.1 → 7.5 %; MAGE SciGen 15.9 → 6.2 %; TL;DR 7.2 → 13.3 %.
+
+**Success criteria** (2026.12.2):
+
+| Criterion | Result | |
+|---|---|---|
+| Grok-4.3, 101–400 words, TPR ≥ 60 % at the per-band 1 % threshold | 70.6 / 77.6 / 88.1 % | **met** |
+| Grok-4.3, 40–100 words, TPR ≥ 40 % at the per-band 1 % threshold | 1.5 % (same as 2026.12.0); 61.2 % at the per-band 5 % threshold | **missed** |
+| DetectRL-X Gemini-2.5-Flash + GPT-4o, TPR at the 5 % threshold ≥ 70 % | 98.4 % | **met** |
+| Thesis ≤ 5 % of windows at or above the 5 % threshold (pure test) | 6.7 % with global thresholds (6.1 % per band); likely AI 0.6 % (2026.12.0: 12.3 % and 3.1 %) | **missed (narrowly)** |
+| ≥ 4 of 6 note passages caught | 0 of 6 (max P(AI) 0.013) | **missed** |
+
+Short windows: unfamiliar short human text needs a 0.992 threshold to stay at 1 %, which leaves
+almost no recall at 0–100 words. The app currently applies only the global thresholds; for
+windows of 100 words or fewer these give a human FPR of 4.4 % at the 1 % threshold and 12.4 %
+at the 5 % one (2026.12.0: 2.8 % and 19.3 %).
+
+**App check:** the Software Engineer's loader (PR #1, `6abd6d0`) parses 2026.12.2 as
+calibrated, reports no missing detectors, and resolves the sha256-verified weights under
+`MODELS_DIR`. It does not read `operating_points_by_length` (global thresholds only).

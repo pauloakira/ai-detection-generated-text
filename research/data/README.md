@@ -52,6 +52,7 @@ FT_GPU=L4 modal run -m pipeline.finetune_modal --mode timing   # 60 steps, ~1 mi
 FT_GPU=L4 modal run -m pipeline.finetune_modal --mode full     # 2 epochs, ~14 min -> <SSD>/models/modernbert-ft-<date>/
 python -m pipeline.features modernbert_ft        # re-score every window locally (~33 min, resumable)
 python -m pipeline.train --version 2026.12.1 --mb modernbert_ft
+python -m pipeline.train --version 2026.12.2 --mb modernbert_ft --ood-calib   # thresholds also held on half the unseen-domain humans (docs §8.7)
 python -m pipeline.evaluate --version 2026.12.1
 python -m pipeline.bands 2026.12.0 2026.12.1     # length-band operating points -> reports/bands_*.md
 python -m pipeline.validate "/Volumes/External SSD/_ai_data/datasets/staging_calibration/2026.12.1/calibration.json" --rescore 2000
