@@ -4,8 +4,9 @@
 
 For each band of window length (words) it reports two things:
   global   the version's own fused thresholds (what the app applies today)
-  per-band thresholds chosen on split=calib human windows (academic + informal, no attack)
-           of that band only, at 1% and 5% FPR; measured on split=test humans (FPR),
+  per-band thresholds chosen on split=calib human windows of that band only, at 1% and 5% FPR,
+           taking the stricter of the academic and informal thresholds and never looser than
+           the global threshold (as train.py does); measured on split=test humans (FPR),
            held-out grok-4.3 (TPR), and DetectRL-X academic gemini-2.5-flash / gpt-4o (TPR)
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import pandas as pd
 from .paths import CALIBRATION, REPORTS
 from .train import threshold_at_fpr
 
-BANDS = [(40, 100), (101, 200), (201, 300), (301, 400)]
+from .train import LENGTH_BANDS as BANDS  # noqa: E402
 FPRS = (0.01, 0.05)
 
 
@@ -50,7 +51,9 @@ def analyse(version: str) -> dict:
         rec = {"band": f"{lo}-{hi}", "n": {k: int(len(inb(v))) for k, v in sets.items()},
                "n_calib_human": int(len(inb(cal_h)))}
         for f in FPRS:
-            bt = threshold_at_fpr(inb(cal_h).fused.values, f) if len(inb(cal_h)) else None
+            # same rule as train.py: the stricter of the per-register thresholds in this band
+            bt = max(gthr[f], max(threshold_at_fpr(g.fused.values, f)
+                                  for _, g in inb(cal_h).groupby("register")))
             for kind, t in (("global", gthr[f]), ("band", bt)):
                 if t is None:
                     continue
@@ -70,8 +73,8 @@ def _p(x):
 def main(versions: list[str]) -> None:
     res = [analyse(v) for v in versions]
     L = ["# Length-band operating points\n", "Windows are banded by length in words. "
-         "`global` = the version's own fused thresholds; `band` = thresholds re-chosen on "
-         "calib human windows of that band only.\n"]
+         "`global` = the version's own fused thresholds; `band` = max(global, threshold re-chosen on "
+         "calib human windows of that band).\n"]
     for r in res:
         L.append(f"\n## {r['version']}\n")
         L.append(f"DetectRL-X academic Gemini-2.5-Flash + GPT-4o TPR at global 5%: "

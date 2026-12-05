@@ -39,6 +39,8 @@ TARGET_FPRS = (0.01, 0.05)
 GPT2_FEATURES = ["log_likelihood", "log_rank", "entropy", "fastdetect_crit"]
 MB_FEATURES = ["logit"]
 DETECTORS = ["lm_features_gpt2", "modernbert", "classical_tfidf"]
+# window length in words (a window shorter than 40 words uses the first band)
+LENGTH_BANDS = [(0, 100), (101, 200), (201, 300), (301, 400)]
 
 
 def tfidf_pipeline(C: float = 4.0) -> Pipeline:
@@ -200,6 +202,33 @@ def main() -> None:
     fused_ops = ops("fused")
     det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}  # thresholds on P(AI)
 
+    # ---- fused operating points per window-length band (additive contract field) -------
+    def band_ops() -> list[dict]:
+        res = []
+        for lo, hi in LENGTH_BANDS:
+            inb = lambda d: d[(d.n_words >= lo) & (d.n_words <= hi)]  # noqa: E731
+            ch, te = inb(cal_h), inb(test)
+            pts = []
+            for t in TARGET_FPRS:
+                per = {r: threshold_at_fpr(g.fused.values, t) for r, g in ch.groupby("register")}
+                # a band may only be stricter than the global threshold: in-distribution calib
+                # humans score near 0 on long windows, so a looser band threshold does not hold
+                # its FPR on out-of-distribution human text
+                glob = next(o["threshold"] for o in fused_ops if o["target_fpr"] == t)
+                band_thr = max(per.values())
+                thr = max(band_thr, glob)
+                m = group_bootstrap(te, (te.fused.values >= thr).astype(int), n=300)
+                pts.append({"target_fpr": t, "threshold": thr, "band_calib_threshold": band_thr,
+                            "sensitivity": m["sensitivity"], "specificity": m["specificity"],
+                            "sensitivity_ci95": m["sensitivity_ci95"],
+                            "specificity_ci95": m["specificity_ci95"],
+                            "n_human": m["n_human"], "n_ai": m["n_ai"],
+                            "calib_fpr_by_register": {r: float((g.fused.values >= thr).mean())
+                                                      for r, g in ch.groupby("register")},
+                            "n_calib_human_by_register": ch.register.value_counts().to_dict()})
+            res.append({"min_words": lo, "max_words": hi, "operating_points": pts})
+        return res
+
     # ---- cascade band for the cheap stage -----------------------------------------------
     cal_ai = sc[(sc.split == "calib") & (sc.label == 1) & target]
     cheap = "classical_tfidf_prob"
@@ -292,6 +321,13 @@ def main() -> None:
         # which would skip the expensive detectors on a meaningless number. Absent = run them
         # everywhere (fail-safe) until the backend's cheap score is P_tfidf.
         "cascade_tfidf": cascade,
+        # Additive: fused thresholds per window length = max(global threshold, the
+        # stricter-of-registers threshold on calib humans of that band). A reader that ignores
+        # this field uses "operating_points" for every window, as before.
+        "operating_points_by_length": {
+            "length_measure": "words in the normalised window (n_words)",
+            "bands": band_ops(),
+        },
         "data": {"windows_by_split_label": summary["by_split_label"],
                  "provenance": "research/data/manifests/provenance.json"},
         "eval": {},  # filled by pipeline.evaluate
