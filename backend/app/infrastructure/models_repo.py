@@ -12,7 +12,7 @@ never download.
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from app.infrastructure.settings import Settings, get_settings
 
@@ -60,6 +60,20 @@ class ModelRepository:
             if dirs:
                 return dirs[0]
         return None
+
+    def local_path(self, relative: str) -> Path:
+        """`relative` resolved inside MODELS_DIR. Raises ValueError for absolute paths,
+        `..` segments, or anything (symlinks included) that lands outside MODELS_DIR."""
+        if (not relative or PurePosixPath(relative).is_absolute()
+                or PureWindowsPath(relative).is_absolute() or relative.startswith(("~", "\\"))):
+            raise ValueError(f"{relative!r} must be a path relative to MODELS_DIR")
+        if ".." in PurePosixPath(relative.replace("\\", "/")).parts:
+            raise ValueError(f"{relative!r} must not contain '..'")
+        root = self.models_dir.resolve()
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f"{relative!r} resolves outside MODELS_DIR")
+        return path
 
     def calibration_files(self, version: str | None = None) -> list[Path]:
         """Every available calibration.json (or just the pinned version's)."""

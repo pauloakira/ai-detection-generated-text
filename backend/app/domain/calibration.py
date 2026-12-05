@@ -36,6 +36,10 @@ class DetectorCalibration:
     coef: tuple[float, ...]
     intercept: float
     joblib_path: str | None = None  # TF-IDF pipelines ship as a joblib file instead
+    # Weights the features were fitted on. `model_sha256` set means `model` is a folder
+    # relative to MODELS_DIR (a local fine-tune), not a Hugging Face id.
+    model: str | None = None
+    model_sha256: str | None = None
 
     def probability(self, features: Mapping[str, float]) -> float:
         z = self.intercept

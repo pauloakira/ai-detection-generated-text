@@ -71,7 +71,10 @@ def _detector(raw: Mapping[str, Any], base_dir: Path) -> DetectorCalibration:
     coef = tuple(_flat(logistic["coef"]))
     if not (len(names) == len(mean) == len(std) == len(coef)):
         raise ValueError("features, scaler mean/std and coef lengths differ")
-    return DetectorCalibration(names, mean, std, coef, _scalar(logistic["intercept"]))
+    model, sha = raw.get("model"), raw.get("model_sha256")
+    return DetectorCalibration(names, mean, std, coef, _scalar(logistic["intercept"]),
+                               model=str(model) if model else None,
+                               model_sha256=str(sha).strip().lower() if sha else None)
 
 
 def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Calibration:
