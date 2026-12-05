@@ -61,6 +61,10 @@ def load_table() -> pd.DataFrame:
     g["log_likelihood"] = -g["log_ppl"]          # mean token log-likelihood
     m = m.rename(columns={"logit_1_minus_0": "logit"})  # = log(p_ai / (1 - p_ai)), class 1 = AI
     df = win.merge(g, on="win_id", how="inner").merge(m, on="win_id", how="inner")
+    from .extract import MAGE_INFORMAL
+    informal = df.domain.str.startswith("informal:") | df.domain.isin(
+        [f"mage:{g}" for g in MAGE_INFORMAL])
+    df["register"] = np.where(df.academic, "academic", np.where(informal, "informal", "other"))
     missing = len(win) - len(df)
     if missing:
         print(f"[train] WARNING {missing} windows lack cached features and are skipped")
@@ -151,20 +155,24 @@ def main() -> None:
         scores[f"{d}_prob"] = sigmoid(scores[d])
     scores["fused"] = sigmoid(fusion.decision_function(
         scores[[f"{d}_prob" for d in DETECTORS]].values))
-    meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "label", "generator",
-                 "attack", "group_id", "split", "n_words"]
+    meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "register", "label",
+                 "generator", "attack", "group_id", "split", "n_words"]
     sc = pd.concat([df[meta_cols], scores], axis=1)
     sc.to_parquet(out / "scores.parquet", index=False)
 
     # ---- thresholds on human calibration windows ----------------------------------------
-    cal_h = sc[(sc.split == "calib") & (sc.label == 0) & sc.academic & (sc.attack == "none")]
-    test = sc[(sc.split == "test") & sc.academic & (sc.attack == "none")]
-    print(f"[train] calib human windows: {len(cal_h)}; test windows: {len(test)}", flush=True)
+    target = sc.register.isin(["academic", "informal"]) & (sc.attack == "none")
+    cal_h = sc[(sc.split == "calib") & (sc.label == 0) & target]
+    test = sc[(sc.split == "test") & target]
+    print(f"[train] calib human windows: {cal_h.register.value_counts().to_dict()}; "
+          f"test windows: {len(test)}", flush=True)
 
     def ops(col: str) -> list[dict]:
+        # the threshold must hold the target FPR in *each* register: take the stricter one
         res = []
         for t in TARGET_FPRS:
-            thr = threshold_at_fpr(cal_h[col].values, t)
+            per = {r: threshold_at_fpr(g[col].values, t) for r, g in cal_h.groupby("register")}
+            thr = max(per.values())
             m = group_bootstrap(test, (test[col].values >= thr).astype(int))
             res.append({"target_fpr": t, "threshold": thr,
                         "sensitivity": m["sensitivity"], "specificity": m["specificity"],
@@ -173,6 +181,8 @@ def main() -> None:
                         "specificity_ci95": m["specificity_ci95"],
                         "n_human_docs": m["n_human_docs"], "n_ai_docs": m["n_ai_docs"],
                         "calib_fpr": float((cal_h[col].values >= thr).mean()),
+                        "calib_fpr_by_register": {r: float((g[col].values >= thr).mean())
+                                                  for r, g in cal_h.groupby("register")},
                         "n_calib_human": int(len(cal_h))})
         return res
 
@@ -180,7 +190,7 @@ def main() -> None:
     det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}  # thresholds on P(AI)
 
     # ---- cascade band for the cheap stage -----------------------------------------------
-    cal_ai = sc[(sc.split == "calib") & (sc.label == 1) & sc.academic & (sc.attack == "none")]
+    cal_ai = sc[(sc.split == "calib") & (sc.label == 1) & target]
     cheap = "classical_tfidf_prob"
     cascade = {
         "detector": "classical_tfidf", "score": "probability",
@@ -249,8 +259,10 @@ def main() -> None:
             "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train split",
         },
         "operating_points": fused_ops,
-        "operating_points_measured_on": "split=test, academic, no attack (windows); "
-                                        "thresholds chosen on split=calib human academic windows",
+        "operating_points_measured_on": "split=test, academic + informal registers, no attack "
+                                        "(windows); each threshold is the stricter of the ones "
+                                        "giving the target FPR on split=calib human academic "
+                                        "windows and on calib human informal windows",
         # Not "cascade": the backend compares cascade.low/high with its *heuristic* cheap score,
         # which would skip the expensive detectors on a meaningless number. Absent = run them
         # everywhere (fail-safe) until the backend's cheap score is P_tfidf.

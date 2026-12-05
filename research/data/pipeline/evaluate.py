@@ -61,6 +61,8 @@ def thresholds(cal: dict) -> dict[str, dict[float, float]]:
 def metrics(df: pd.DataFrame, model: str, th: dict) -> dict:
     y, s = df.label.values, score(df, model)
     r = {"n_human": int((y == 0).sum()), "n_ai": int((y == 1).sum())}
+    if len(df) == 0:
+        return r | {"auroc": None, "ece": None}
     r["auroc"] = float(roc_auc_score(y, s)) if 0 < y.mean() < 1 else None
     for t, thr in th[model].items():
         flag = s >= thr
@@ -94,6 +96,23 @@ def main() -> None:
                                       ind_h]).query("n_words == 400"),
         "adversarial": pd.concat([sc[sc.split == "adversarial"], ind_h]),
     }
+    # registers and lengths (2026.12.0): informal text, held-out generator, short windows
+    inf = sc[(sc.split == "test") & (sc.register == "informal") & clean]
+    tgt = sc[(sc.split == "test") & sc.register.isin(["academic", "informal"]) & clean]
+    tgt_h = tgt[tgt.label == 0]
+    grok = sc[(sc.split == "unseen_gen") & (sc.generator == "grok-4.3")]
+    sets |= {
+        "informal": inf,
+        "academic_and_informal": tgt,
+        "grok_academic": pd.concat([grok[grok.register == "academic"], ind_h]),
+        "grok_informal": pd.concat([grok[grok.register == "informal"], inf[inf.label == 0]]),
+    }
+    for lo, hi in ((40, 100), (101, 200), (201, 300), (301, 399), (400, 400)):
+        def band(d, lo=lo, hi=hi):
+            return d[(d.n_words >= lo) & (d.n_words <= hi)]
+        sets[f"len_{lo}-{hi}"] = band(tgt)
+        sets[f"len_{lo}-{hi}_informal"] = band(inf)
+        sets[f"len_{lo}-{hi}_grok"] = pd.concat([band(grok), band(tgt_h)])
     res: dict = {"sets": {}, "by_generator": {}, "by_attack": {}, "human_fpr_by_domain": {},
                  "disagreement": {}, "cascade": {}, "length": {}}
     for name, d in sets.items():
@@ -178,7 +197,8 @@ def main() -> None:
         "test_sets": {k: {m: {kk: (round(vv, 4) if isinstance(vv, float) else vv)
                               for kk, vv in v.items()} for m, v in res["sets"][k].items()}
                       for k in ("in_domain", "in_domain_full", "unseen_domain", "unseen_gen",
-                                "adversarial")},
+                                "adversarial", "informal", "academic_and_informal",
+                                "grok_academic", "grok_informal")},
         "report": f"research/data/reports/eval_{a.version}.json",
         "doc": "docs/research-data_calibration.md",
     }

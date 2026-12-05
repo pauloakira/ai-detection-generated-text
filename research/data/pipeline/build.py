@@ -20,7 +20,7 @@ from .splits import assign
 from .textnorm import normalise, windows
 
 SEED = 13
-SOURCES = ["pes2o", "theses_fr", "localgen", "raid", "mage", "detectrl_x"]  # dedup priority
+SOURCES = ["pes2o", "theses_fr", "localgen", "informal", "raid", "mage", "detectrl_x"]  # dedup priority
 MAX_WINDOWS = {"pes2o": 4}  # random windows per long human paper (compute budget)
 DEFAULT_MAX_WINDOWS = 2
 # per-(split, source, domain, label) caps on documents, to keep feature extraction bounded

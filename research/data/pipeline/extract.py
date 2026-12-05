@@ -34,6 +34,26 @@ COLS = ["doc_id", "source", "domain", "academic", "label", "generator", "attack"
 RAID_ATTACKS = ["homoglyph", "zero_width_space", "synonym", "paraphrase",
                 "perplexity_misspelling", "whitespace", "article_deletion", "upper_lower"]
 PES2O_CUTOFF = "2022-11-01"
+# MAGE genres used as the human side of the informal AI class (pre-2023 sources: Reddit ELI5,
+# CMV, WritingPrompts, TL;DR; Yelp reviews; ROCStories). They leave the unseen-domain pool.
+MAGE_INFORMAL = ["eli5", "cmv", "wp", "tldr", "yelp", "roct"]
+INFORMAL_HUMANS = {"train": 1200, "valid": 600, "test": 600}  # per MAGE split, all 6 genres
+BANDS = [0, 80, 150, 250, 450]  # word-count bands for length matching (> 450 not sampled)
+
+
+def strip_md(s: pd.Series) -> pd.Series:
+    """Remove chat-model formatting (bold, headings, bullets, e-mail subject lines); keep words."""
+    return (s.str.replace(r"\*\*|__", "", regex=True)
+            .str.replace(r"(?m)^\s*#+\s*", "", regex=True)
+            .str.replace(r"(?m)^\s*(?:[-*\u2022]|\d+[.)])\s+", "", regex=True)
+            .str.replace(r"(?m)^\s*Subject:.*$", "", regex=True))
+
+
+def _informal_band_shares() -> np.ndarray:
+    from .paths import RAW
+    d = pd.concat([pd.read_parquet(p) for p in RAW.glob("informal_*.parquet")])
+    n = strip_md(d.text).str.split().str.len().clip(upper=BANDS[-1])
+    return pd.cut(n, BANDS).value_counts(normalize=True, sort=False).values
 
 
 def _local(name: str) -> list[str]:
@@ -90,6 +110,7 @@ def raid() -> pd.DataFrame:
 def mage() -> pd.DataFrame:
     files = dict(zip(["train", "valid", "test", "ood_gpt4", "ood_gpt4_para"], _local("mage")))
     rng = np.random.default_rng(SEED)
+    shares = _informal_band_shares()
     parts = []
     for split, path in files.items():
         d = pd.read_csv(path)
@@ -107,8 +128,15 @@ def mage() -> pd.DataFrame:
             cap = {"train": 6000, "valid": 2000, "test": 2000}[split]
             sci = sci.sample(min(cap, len(sci)), random_state=SEED)
             keep = [sci]
-            if split == "test":  # unseen-domain pool: non-academic domains, test split only
-                other = d[d.dom != "sci_gen"]
+            # informal human text, length-matched to the informal AI class
+            h = d[d.human & d.dom.isin(MAGE_INFORMAL)]
+            h = h.assign(band=pd.cut(h.text.str.split().str.len(), BANDS))
+            per = INFORMAL_HUMANS[split] / len(MAGE_INFORMAL)
+            for (dm, b), g in h.groupby(["dom", "band"], observed=True):
+                share = shares[list(h.band.cat.categories).index(b)]
+                keep.append(g.sample(min(len(g), int(round(per * share))), random_state=SEED))
+            if split == "test":  # unseen-domain pool: the other non-academic genres
+                other = d[(d.dom != "sci_gen") & ~(d.human & d.dom.isin(MAGE_INFORMAL))]
                 keep.append(other.sample(frac=1.0, random_state=SEED)
                             .groupby(["dom", "human"]).head(150))
             d = pd.concat(keep)
@@ -222,8 +250,7 @@ def localgen() -> pd.DataFrame:
     parts = [pd.read_parquet(p) for p in sorted(RAW.glob("localgen_*.parquet"))]
     d = pd.concat(parts, ignore_index=True)
     # strip markdown emphasis / heading markers the chat models add; keep the words
-    text = (d.text.str.replace(r"\*\*|__|^#+\s*", "", regex=True)
-            .str.replace(r"(?m)^\s*#+\s*", "", regex=True))
+    text = strip_md(d.text)
     out = pd.DataFrame({
         "doc_id": "localgen:" + d.generator + ":" + d.paper_id,
         "source": "localgen", "domain": d.domain, "academic": True, "label": 1,
@@ -233,8 +260,23 @@ def localgen() -> pd.DataFrame:
     return _finish(out, "localgen")
 
 
+def informal() -> pd.DataFrame:
+    """Informal-style AI text (notes, summaries, how-tos, e-mails) from generate_api --informal."""
+    from .paths import RAW
+
+    d = pd.concat([pd.read_parquet(p) for p in sorted(RAW.glob("informal_*.parquet"))],
+                  ignore_index=True)
+    out = pd.DataFrame({
+        "doc_id": "informal:" + d.paper_id, "source": "informal", "domain": d.domain,
+        "academic": False, "label": 1, "generator": d.generator, "attack": "none",
+        "group_id": d.group_id, "bench_split": "", "year": 2026, "text": strip_md(d.text),
+    }).drop_duplicates("doc_id")
+    return _finish(out, "informal")
+
+
 STEPS = {"raid": raid, "mage": mage, "detectrl_x": detectrl_x, "pes2o": pes2o,
-         "theses_fr": theses_fr, "localgen": localgen}
+         "theses_fr": theses_fr, "localgen": localgen,
+         "informal": informal}
 
 if __name__ == "__main__":
     ensure_dirs()

@@ -25,6 +25,7 @@ UNSEEN_FIELDS = {"pes2o:history", "pes2o:philosophy", "pes2o:art", "pes2o:law"}
 UNSEEN_GENERATORS = {
     "raid": {"gpt4", "cohere-chat"},
     "localgen": {"phi-3.5-mini-instruct", "grok-4.3"},
+    "informal": {"grok-4.3"},
 }
 FRACTIONS = (("train", 0.45), ("calib", 0.25), ("test", 0.30))
 
@@ -53,7 +54,9 @@ def assign(docs: pd.DataFrame) -> pd.Series:
     mage_map = {"train": "train", "valid": "calib", "test": "test",
                 "ood_gpt4": "unseen_gen", "ood_gpt4_para": "adversarial"}
     split[is_mage] = docs.bench_split[is_mage].map(mage_map)
-    split[is_mage & ~docs.academic & (docs.bench_split == "test")] = "unseen_domain"
+    from .extract import MAGE_INFORMAL
+    seen_genre = dom.isin([f"mage:{g}" for g in MAGE_INFORMAL])  # human + AI: in-domain test
+    split[is_mage & ~docs.academic & ~seen_genre & (docs.bench_split == "test")] = "unseen_domain"
 
     # DetectRL-X: modern generators never used for fitting
     is_drlx = src == "detectrl_x"
