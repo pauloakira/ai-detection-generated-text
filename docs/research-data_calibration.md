@@ -24,11 +24,12 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > on unfamiliar text (thesis 14.7 % at the 5 % threshold), and the AI notes (still 0 of 6). It is
 > not published until the app can load local weights (§8.5).
 >
-> **Calibration `2026.12.2` (2026-12-05, staging only, §8.7).** The same models as 2026.12.1,
+> **Calibration `2026.12.2` (2026-12-05, published to `<SSD>/calibration/` on the user's approval; needs an app build with the local-weights loader, PR #1 `6abd6d0`; §8.7).** The same models as 2026.12.1,
 > but the thresholds must also hold on half of the unseen-domain human documents. Held-out
 > unfamiliar human FPR is back to 1.2 % / 4.7 % (2026.12.0: 1.0 % / 4.5 %), with detection far
 > above 2026.12.0. The thesis, scored as a pure test, is at 6.7 % (target 5 % or fewer). The
 > notes are still 0 of 6, and short-window recall at an honest 1 % FPR is no better than in 2026.12.0.
+> 2026.12.0 stays published as the fallback; 2026.12.1 stays in staging and is not to be published.
 
 ---
 
