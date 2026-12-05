@@ -1,0 +1,197 @@
+"""Fine-tune the ModernBERT detector (plain PyTorch + transformers; CUDA, MPS or CPU).
+
+    python -m pipeline.finetune export                 # -> <SSD>/datasets/finetune/ft_data.parquet
+    python -m pipeline.finetune train --data ft_data.parquet --out DIR [--max-steps N]
+    python -m pipeline.finetune_modal ...              # same `train` on a rented GPU (Modal)
+
+Data (export):
+    Only split == "train" windows (public corpora + our own generations). The train split's
+    document groups are divided by a hash of group_id:
+        ft    (~70%)  fine-tuning data
+        fuse  (~30%)  never seen by the fine-tune; train.py fits the per-detector maps and the
+                      fusion on these rows, so the fused weights are not fitted on memorised
+                      scores. A 1,500-window slice of fuse is the monitoring set (loss/AUROC
+                      per epoch; no checkpoint selection).
+    Held-out generators (grok-4.3, phi, gpt4, cohere-chat), DetectRL-X, unseen fields, calib,
+    test and adversarial windows are not in split == "train" and are never exported.
+
+Training:
+    Starts from GeorgeDrayson/modernbert-ai-detection. Each epoch every ft window appears once;
+    with probability CROP_P it is replaced by a random contiguous crop of 40-200 words (same
+    label), so short texts are seen in training. Class-weighted cross-entropy (balanced),
+    AdamW lr 2e-5, linear warm-up/decay, bf16 autocast on CUDA/MPS, max 512 tokens.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+BASE = "GeorgeDrayson/modernbert-ai-detection"
+MAX_TOKENS = 512
+FT_SHARE = 0.70
+CROP_P = 0.5
+CROP_WORDS = (40, 200)
+N_MONITOR = 1500
+SEED = 13
+
+
+def ft_role(group_id: str) -> str:
+    u = int(hashlib.sha1(f"ft:{group_id}".encode()).hexdigest()[:12], 16) / 16**12
+    return "ft" if u < FT_SHARE else "fuse"
+
+
+def export(out: Path | None = None) -> Path:
+    from .paths import DATASETS, WINDOWS
+
+    win = pd.read_parquet(WINDOWS / "windows.parquet",
+                          columns=["win_id", "group_id", "split", "label", "source", "text"])
+    tr = win[win.split == "train"].copy()
+    tr["role"] = tr.group_id.map(ft_role)
+    rng = np.random.default_rng(SEED)
+    fuse_idx = tr.index[tr.role == "fuse"].to_numpy()
+    mon = rng.choice(fuse_idx, size=min(N_MONITOR, len(fuse_idx)), replace=False)
+    tr.loc[mon, "role"] = "monitor"
+    out = out or DATASETS / "finetune" / "ft_data.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # only ft + monitor rows leave this machine; fuse ids are kept locally for train.py
+    tr[tr.role.isin(["ft", "monitor"])][["win_id", "role", "label", "text"]].to_parquet(
+        out, index=False)
+    tr[["win_id", "group_id", "role", "label", "source"]].to_parquet(
+        out.with_name("ft_roles.parquet"), index=False)
+    print(f"[finetune] export: {tr.role.value_counts().to_dict()} -> {out}", flush=True)
+    return out
+
+
+def _device():
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda", torch.bfloat16
+    if torch.backends.mps.is_available():
+        return "mps", torch.bfloat16
+    return "cpu", None
+
+
+def _crop(text: str, rng: np.random.Generator) -> str:
+    w = text.split()
+    lo, hi = CROP_WORDS
+    if len(w) <= lo:
+        return text
+    n = int(rng.integers(lo, min(hi, len(w)) + 1))
+    s = int(rng.integers(0, len(w) - n + 1))
+    return " ".join(w[s:s + n])
+
+
+def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float = 2e-5,
+          max_steps: int | None = None, log_every: int = 25) -> dict:
+    import torch
+    import torch.nn.functional as F
+    from sklearn.metrics import roc_auc_score
+    from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
+                              get_linear_schedule_with_warmup)
+
+    torch.manual_seed(SEED)
+    rng = np.random.default_rng(SEED)
+    dev, amp = _device()
+    df = pd.read_parquet(data)
+    ft, mon = df[df.role == "ft"].reset_index(drop=True), df[df.role == "monitor"]
+    tok = AutoTokenizer.from_pretrained(BASE)
+    model = AutoModelForSequenceClassification.from_pretrained(BASE, dtype=torch.float32).to(dev)
+    steps_per_epoch = math.ceil(len(ft) / batch)
+    total = max_steps or int(round(epochs * steps_per_epoch))
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    sched = get_linear_schedule_with_warmup(opt, int(0.06 * total), total)
+    pos = ft.label.mean()
+    cw = torch.tensor([0.5 / (1 - pos), 0.5 / pos], dtype=torch.float32, device=dev)
+
+    def enc(texts):
+        b = tok(list(texts), truncation=True, max_length=MAX_TOKENS, padding=True,
+                return_tensors="pt")
+        return {k: v.to(dev) for k, v in b.items() if k in ("input_ids", "attention_mask")}
+
+    def evaluate() -> dict:
+        model.eval()
+        logits = []
+        with torch.no_grad(), torch.autocast(dev, dtype=amp, enabled=amp is not None):
+            for i in range(0, len(mon), 64):
+                lg = model(**enc(mon.text.values[i:i + 64])).logits.float()
+                logits.append((lg[:, 1] - lg[:, 0]).cpu().numpy())
+        model.train()
+        s = np.concatenate(logits)
+        return {"monitor_auroc": float(roc_auc_score(mon.label.values, s)),
+                "monitor_n": int(len(mon))}
+
+    log = {"device": dev, "amp": str(amp), "n_ft": int(len(ft)), "batch": batch, "lr": lr,
+           "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
+           "crop_words": CROP_WORDS, "base": BASE, "history": []}
+    if not max_steps:
+        log["history"].append({"step": 0, **evaluate()})
+        print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
+    model.train()
+    step, t0, seen, run_loss = 0, time.time(), 0, 0.0
+    while step < total:
+        order = rng.permutation(len(ft))
+        for i in range(0, len(order), batch):
+            if step >= total:
+                break
+            idx = order[i:i + batch]
+            texts = [_crop(t, rng) if rng.random() < CROP_P else t
+                     for t in ft.text.values[idx]]
+            y = torch.tensor(ft.label.values[idx], dtype=torch.long, device=dev)
+            with torch.autocast(dev, dtype=amp, enabled=amp is not None):
+                lg = model(**enc(texts)).logits
+            loss = F.cross_entropy(lg.float(), y, weight=cw)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
+            step += 1; seen += len(idx); run_loss += loss.item()
+            if step % log_every == 0 or step == total:
+                if dev == "cuda":
+                    torch.cuda.synchronize()
+                dt = time.time() - t0
+                rec = {"step": step, "loss": run_loss / log_every, "sec": round(dt, 1),
+                       "win_per_s": round(seen / dt, 1), "sec_per_step": round(dt / step, 3)}
+                run_loss = 0.0
+                print(f"[finetune] {json.dumps(rec)}", flush=True)
+                log["history"].append(rec)
+            if not max_steps and step % steps_per_epoch == 0:
+                log["history"].append({"step": step, **evaluate()})
+                print(f"[finetune] epoch end {log['history'][-1]}", flush=True)
+    log["train_seconds"] = round(time.time() - t0, 1)
+    if dev == "cuda":
+        log["max_mem_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+    if not max_steps:
+        log["final"] = evaluate()
+        out.mkdir(parents=True, exist_ok=True)
+        model.save_pretrained(out, safe_serialization=True)
+        tok.save_pretrained(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "train_log.json").write_text(json.dumps(log, indent=2))
+    print(f"[finetune] done {json.dumps({k: v for k, v in log.items() if k != 'history'})}",
+          flush=True)
+    return log
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("export")
+    t = sub.add_parser("train")
+    t.add_argument("--data", type=Path, required=True)
+    t.add_argument("--out", type=Path, required=True)
+    t.add_argument("--epochs", type=float, default=2.0)
+    t.add_argument("--batch", type=int, default=32)
+    t.add_argument("--lr", type=float, default=2e-5)
+    t.add_argument("--max-steps", type=int)
+    a = ap.parse_args()
+    if a.cmd == "export":
+        export()
+    else:
+        train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps)

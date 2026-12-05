@@ -1,0 +1,26 @@
+[project]
+name = "aidetect-data"
+version = "0.1.0"
+description = "Data, feature, training and calibration pipeline for the AI-text detectors"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "torch>=2.4",
+  "transformers>=4.48",
+  "huggingface_hub>=0.26",
+  "datasets>=3.0",
+  "pyarrow>=17",
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "scikit-learn>=1.5",
+  "joblib>=1.4",
+  "scipy>=1.13",
+  "regex>=2024.0",
+  "tqdm>=4.66",
+]
+
+[tool.uv]
+package = false
+
+[project.optional-dependencies]
+# rented-GPU fine-tune (pipeline.finetune_modal); the training code itself needs only torch
+gpu = ["modal>=1.7"]

@@ -1,0 +1,171 @@
+{
+  "raid_abstracts": {
+    "name": "raid_abstracts",
+    "repo_id": "liamdugan/raid",
+    "revision": "refs/convert/parquet",
+    "url": "https://huggingface.co/datasets/liamdugan/raid",
+    "licence": "MIT",
+    "role": "AI + human counterparts, arXiv abstracts domain, 11 generators, attacks",
+    "note": "Hub auto-converted parquet of train.csv; files 0000-0002 hold every 'abstracts' row (row-group statistics checked). The 11.8 GB CSV was not downloaded.",
+    "commit": "7fa64ec8ecd834d86993ece8dfd81440c9c15348",
+    "fetched": "2026-12-02T01:09:21+00:00",
+    "files": [
+      {
+        "file": "raid/partial-train/0000.parquet",
+        "bytes": 209452355,
+        "sha256": "41c9bbd00d1d5ba587d3f157c5d201cd06f275af26ff5ba6b914d927c3b42b35",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--liamdugan--raid/snapshots/7fa64ec8ecd834d86993ece8dfd81440c9c15348/raid/partial-train/0000.parquet"
+      },
+      {
+        "file": "raid/partial-train/0001.parquet",
+        "bytes": 228057422,
+        "sha256": "ea98d4bd8f26bc195f9c1cc60d200c82471376707b5a8b6622004a8b76065fd0",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--liamdugan--raid/snapshots/7fa64ec8ecd834d86993ece8dfd81440c9c15348/raid/partial-train/0001.parquet"
+      },
+      {
+        "file": "raid/partial-train/0002.parquet",
+        "bytes": 206761605,
+        "sha256": "a5783a016c6ce8fb5cc855d1fbe48c810fafe14ee0c10e07e27f61f7c881e752",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--liamdugan--raid/snapshots/7fa64ec8ecd834d86993ece8dfd81440c9c15348/raid/partial-train/0002.parquet"
+      }
+    ]
+  },
+  "mage": {
+    "name": "mage",
+    "repo_id": "yaful/MAGE",
+    "revision": "main",
+    "url": "https://huggingface.co/datasets/yaful/MAGE",
+    "licence": "Apache-2.0",
+    "role": "AI + human, 10 domains incl. sci_gen, 27 generators; OOD GPT-4 and paraphrase sets",
+    "commit": "342663f0a2b775455c023f5d36a1341ff0ec5402",
+    "fetched": "2026-12-02T01:09:51+00:00",
+    "files": [
+      {
+        "file": "train.csv",
+        "bytes": 403744528,
+        "sha256": "07b95008964d6be412aa764aa1e515d652c345305cebc522a7612c6015ba373a",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--yaful--MAGE/snapshots/342663f0a2b775455c023f5d36a1341ff0ec5402/train.csv"
+      },
+      {
+        "file": "valid.csv",
+        "bytes": 72276577,
+        "sha256": "005e200957a4da551c8ac37079f43811db9c32f5141e3bdabb1caa257588691f",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--yaful--MAGE/snapshots/342663f0a2b775455c023f5d36a1341ff0ec5402/valid.csv"
+      },
+      {
+        "file": "test.csv",
+        "bytes": 71739623,
+        "sha256": "dcb8a8a8de1459d382ac2da5e0f1c39452e8bc47d186d7393f3ed4308f762ac7",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--yaful--MAGE/snapshots/342663f0a2b775455c023f5d36a1341ff0ec5402/test.csv"
+      },
+      {
+        "file": "test_ood_set_gpt.csv",
+        "bytes": 2191864,
+        "sha256": null,
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--yaful--MAGE/snapshots/342663f0a2b775455c023f5d36a1341ff0ec5402/test_ood_set_gpt.csv"
+      },
+      {
+        "file": "test_ood_set_gpt_para.csv",
+        "bytes": 3614100,
+        "sha256": null,
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--yaful--MAGE/snapshots/342663f0a2b775455c023f5d36a1341ff0ec5402/test_ood_set_gpt_para.csv"
+      }
+    ]
+  },
+  "detectrl_x": {
+    "name": "detectrl_x",
+    "repo_id": "WUJUNCHAO/DetectRL-X",
+    "revision": "main",
+    "url": "https://huggingface.co/datasets/WUJUNCHAO/DetectRL-X",
+    "licence": "MIT",
+    "role": "Held-out modern generators (DeepSeek-V3, Gemini-2.5-Flash, GPT-4o, Qwen-Max), paraphrase and polishing attacks; English rows only are kept",
+    "commit": "cab73b0b0178e52fe148239bb8d1e1e4727a9d6b",
+    "fetched": "2026-12-02T01:12:16+00:00",
+    "files": [
+      {
+        "file": "Binary/binary_general_open.json",
+        "bytes": 878631989,
+        "sha256": "815be1667a5e7404d9e513ab339c214c713bd7ac4eb46f375fa0a26bf2dfc15f",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--WUJUNCHAO--DetectRL-X/snapshots/cab73b0b0178e52fe148239bb8d1e1e4727a9d6b/Binary/binary_general_open.json"
+      },
+      {
+        "file": "Binary/binary_decoder_paraphrasing_open.json",
+        "bytes": 859818880,
+        "sha256": "95ce677961f9cb9de51226f40aa515bcc36f6d036b4181bcd14dc1f35641ca58",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--WUJUNCHAO--DetectRL-X/snapshots/cab73b0b0178e52fe148239bb8d1e1e4727a9d6b/Binary/binary_decoder_paraphrasing_open.json"
+      },
+      {
+        "file": "Binary/binary_polishing_open.json",
+        "bytes": 878983479,
+        "sha256": "2df191654f380cf3055dac25df9cfc88d502b6ef0564ba647b9a9f1baea377fc",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--WUJUNCHAO--DetectRL-X/snapshots/cab73b0b0178e52fe148239bb8d1e1e4727a9d6b/Binary/binary_polishing_open.json"
+      }
+    ]
+  },
+  "pes2o": {
+    "name": "pes2o",
+    "repo_id": "common-pile/peS2o_filtered",
+    "revision": "main",
+    "url": "https://huggingface.co/datasets/common-pile/peS2o_filtered",
+    "licence": "ODC-By (collection); per-document open licence (CC-BY etc.) in metadata.license",
+    "role": "Human academic full text (open-access papers), filtered to created < 2022-11-01",
+    "commit": "297747513bfb0ff1fbf61ddad3b03319d0f04597",
+    "fetched": "2026-12-02T01:14:17+00:00",
+    "files": [
+      {
+        "file": "peS2o-0000.json.gz",
+        "bytes": 652928967,
+        "sha256": "27707c0abf0929a9319841d3e34acd16206ab11349f312e1c224359941ae4fef",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--common-pile--peS2o_filtered/snapshots/297747513bfb0ff1fbf61ddad3b03319d0f04597/peS2o-0000.json.gz"
+      },
+      {
+        "file": "peS2o-0001.json.gz",
+        "bytes": 615005841,
+        "sha256": "b3f3a77f48baa8c98b0c20eaaad0ab91ff6b1603397916d8bf2e291fe041d1ee",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--common-pile--peS2o_filtered/snapshots/297747513bfb0ff1fbf61ddad3b03319d0f04597/peS2o-0001.json.gz"
+      }
+    ]
+  },
+  "theses_fr": {
+    "name": "theses_fr",
+    "repo_id": "Zenodo-ML/Doctoral-Theses-France-1985-2025-19453191",
+    "revision": "main",
+    "url": "https://huggingface.co/datasets/Zenodo-ML/Doctoral-Theses-France-1985-2025-19453191",
+    "licence": "CC-BY-4.0 (original Zenodo licence)",
+    "role": "Human thesis abstracts (English-language abstracts of PhD theses defended in France before 2022); only abstract text, year and discipline are kept",
+    "commit": "06d22221ff472b5e8f8dfe0cb4cbd138ff095e5e",
+    "fetched": "2026-12-02T01:15:18+00:00",
+    "files": [
+      {
+        "file": "theses-dataset-v1.0.0.parquet",
+        "bytes": 589343509,
+        "sha256": "93342f9fc068edcbe53185487b222cf681a56fe55dd9aa8a2706f5922e5477c5",
+        "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/datasets--Zenodo-ML--Doctoral-Theses-France-1985-2025-19453191/snapshots/06d22221ff472b5e8f8dfe0cb4cbd138ff095e5e/theses-dataset-v1.0.0.parquet"
+      }
+    ]
+  },
+  "gen_qwen2.5-1.5b-instruct": {
+    "name": "gen_qwen2.5-1.5b-instruct",
+    "repo_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct",
+    "licence": "Apache-2.0",
+    "role": "Local generator of long-form academic AI text (training generator)",
+    "kind": "model",
+    "commit": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "bytes": 3098955668,
+    "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/models--Qwen--Qwen2.5-1.5B-Instruct/snapshots/989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "fetched": "2026-12-02T01:20:27+00:00"
+  },
+  "gen_phi-3.5-mini-instruct": {
+    "name": "gen_phi-3.5-mini-instruct",
+    "repo_id": "microsoft/Phi-3.5-mini-instruct",
+    "url": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct",
+    "licence": "MIT",
+    "role": "Local generator of long-form academic AI text (held out: unseen-generator test only)",
+    "kind": "model",
+    "commit": "2fe192450127e6a83f7441aef6e3ca586c338b77",
+    "bytes": 7644642041,
+    "local": "/Volumes/External SSD/_ai_data/hf_cache/hub/models--microsoft--Phi-3.5-mini-instruct/snapshots/2fe192450127e6a83f7441aef6e3ca586c338b77",
+    "fetched": "2026-12-02T01:27:25+00:00"
+  }
+}
