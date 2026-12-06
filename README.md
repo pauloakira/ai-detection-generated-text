@@ -31,15 +31,40 @@ methods are **Strategy** adapters behind one `Detector` port, fused by an
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"          # add ".[ml]" for the classical-ML detectors
-uvicorn app.main:app --host 127.0.0.1 --port 8756
+python3.13 -m venv .venv && source .venv/bin/activate   # Python ≥ 3.11
+pip install -e ".[dev,transformers]"   # drop ",transformers" for the Lite tier only
+MODELS_DIR="/Volumes/External SSD/_ai_data" \
+  uvicorn app.main:app --host 127.0.0.1 --port 8756
 # → http://127.0.0.1:8756/docs   (OpenAPI)
-pytest                            # domain + service unit tests
+pytest                            # unit + API tests (no models needed)
 ```
 
-The baseline `HeuristicDetector` runs with no model artifacts. The
-`NaiveBayesDetector` abstains until you export a trained vectorizer + model into
+**Tiers.** The dependency-free `HeuristicDetector` (Lite) always runs. The Standard tier
+adds `LMFeaturesDetector` (GPT-2 features + Fast-DetectGPT criterion) and `EncoderDetector`
+(ModernBERT); their weights are read offline from the Hugging Face cache under `MODELS_DIR`
+(`$MODELS_DIR/hf_cache/hub/models--openai-community--gpt2`, `…--GeorgeDrayson--modernbert-ai-detection`).
+`MODELS_DIR` defaults to the OS app-data folder (`~/Library/Application Support/com.pauloakira.aitextdetector/models`
+on macOS); quote it when it contains spaces. Models load in a background thread at startup —
+the API answers on Lite meanwhile — and `GET /models/status` reports the active tier.
+If `MODELS_DIR` or a model is missing, the app stays on Lite and says so.
+
+**Calibration.** `$MODELS_DIR/calibration/<version>/calibration.json` (produced by
+`research/data`) turns scores into calibrated probabilities with operating points at 1 % and
+5 % FPR. The newest valid file by its `created` field is used. It applies only when every detector
+in its fitted fusion can run (TF-IDF needs scikit-learn, part of the `transformers` extra);
+otherwise results are labelled **uncalibrated** and must not be read as evidence. A calibration
+fitted on locally fine-tuned ModernBERT weights names them with `detectors.modernbert.model`
+(a folder relative to `MODELS_DIR`) and `model_sha256` (of its `model.safetensors`); the app loads
+that folder only if the hash matches, and otherwise reports ModernBERT unavailable (so results read
+uncalibrated) with the reason in `GET /models/status`. Other settings:
+`DEVICE` (auto/cpu/mps), `INFERENCE_BATCH` (default 8), `LOAD_MODELS=0`, `CALIBRATION_VERSION`,
+`MAX_UPLOAD_MB` (default 50) — see `backend/app/infrastructure/settings.py`.
+
+**Long documents.** `POST /documents/analyze` (multipart: `file`, `mode=full|quick`) accepts
+PDF, DOCX, TXT and Markdown and streams per-passage results and a final report as
+server-sent events. The UI's *Document* tab drives it.
+
+The `NaiveBayesDetector` abstains until you export a trained vectorizer + model into
 `backend/artifacts/` (see `_legacy/`).
 
 ### 2. Frontend + desktop shell

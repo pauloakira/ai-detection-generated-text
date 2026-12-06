@@ -46,4 +46,6 @@ class NaiveBayesDetector:
             version=_VERSION,
             description="TF-IDF + Multinomial Naive Bayes (migrated from _legacy/ml.py).",
             loaded=self._loaded,
+            status="ready" if self._loaded else "not_trained",
+            detail="" if self._loaded else "no trained artifact yet; abstains",
         )

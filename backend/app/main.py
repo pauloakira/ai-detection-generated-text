@@ -10,18 +10,34 @@ other local process can reach the model.
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routers import analyze, health, models
+from app.api.deps import get_registry
+from app.api.routers import analyze, documents, health, models
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Heavy models load in a background thread: the API answers immediately on
+    # the Lite tier and upgrades to Standard as each model becomes ready.
+    get_registry().start_background_load()
+    yield
+
 
 app = FastAPI(
     title="AI Text Detector — inference sidecar",
-    version="0.1.0",
+    version="0.2.0",
     docs_url="/docs",
+    lifespan=lifespan,
 )
 
 # CORS is only needed for browser-based dev (Vite at :1420 → sidecar). In the
@@ -55,3 +71,4 @@ async def bearer_auth(request: Request, call_next):
 app.include_router(health.router)
 app.include_router(analyze.router)
 app.include_router(models.router)
+app.include_router(documents.router)
