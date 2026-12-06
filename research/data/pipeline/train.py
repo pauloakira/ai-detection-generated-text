@@ -15,6 +15,7 @@ pipeline.evaluate.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import datetime as dt
 import json
 
@@ -39,6 +40,8 @@ TARGET_FPRS = (0.01, 0.05)
 GPT2_FEATURES = ["log_likelihood", "log_rank", "entropy", "fastdetect_crit"]
 MB_FEATURES = ["logit"]
 DETECTORS = ["lm_features_gpt2", "modernbert", "classical_tfidf"]
+# window length in words (a window shorter than 40 words uses the first band)
+LENGTH_BANDS = [(0, 100), (101, 200), (201, 300), (301, 400)]
 
 
 def tfidf_pipeline(C: float = 4.0) -> Pipeline:
@@ -128,6 +131,11 @@ def group_bootstrap(df: pd.DataFrame, flag: np.ndarray, n: int = 1000) -> dict:
             "n_ai_docs": int((pos_n > 0).sum()), "n_human_docs": int((neg_n > 0).sum())}
 
 
+def ood_role(group_id: str) -> str:
+    u = int(hashlib.sha1(f"ood:{group_id}".encode()).hexdigest()[:12], 16) / 16**12
+    return "calib" if u < 0.5 else "test"
+
+
 def sigmoid(x):
     return 1 / (1 + np.exp(-x))
 
@@ -135,6 +143,9 @@ def sigmoid(x):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default="2026.12.0")
+    ap.add_argument("--ood-calib", action="store_true",
+                    help="also hold thresholds on half of the unseen-domain human documents "
+                         "(moved to split=calib_ood; the other half stays for evaluation)")
     ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft"],
                     help="ModernBERT feature set: published checkpoint or our fine-tune")
     a = ap.parse_args()
@@ -169,20 +180,31 @@ def main() -> None:
     meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "register", "label",
                  "generator", "attack", "group_id", "split", "n_words"]
     sc = pd.concat([df[meta_cols], scores], axis=1)
+    if a.ood_calib:
+        # unfamiliar human text for threshold choice: half of the unseen-domain human
+        # documents (by group hash) move to calib_ood, so no evaluation set contains them
+        ood = ((sc.split == "unseen_domain") & (sc.label == 0) & (sc.attack == "none") &
+               (sc.group_id.map(ood_role) == "calib"))
+        sc.loc[ood, "split"] = "calib_ood"
+        print(f"[train] calib_ood human windows: {int(ood.sum())} "
+              f"({sc[ood].domain.nunique()} domains)", flush=True)
     sc.to_parquet(out / "scores.parquet", index=False)
 
     # ---- thresholds on human calibration windows ----------------------------------------
     target = sc.register.isin(["academic", "informal"]) & (sc.attack == "none")
-    cal_h = sc[(sc.split == "calib") & (sc.label == 0) & target]
+    cal_h = sc[((sc.split == "calib") & (sc.label == 0) & target) |
+               ((sc.split == "calib_ood") & (sc.label == 0))].copy()
+    # threshold pools: each must hold the target FPR; the stricter threshold wins
+    cal_h["pool"] = np.where(cal_h.split == "calib_ood", "unfamiliar", cal_h.register)
     test = sc[(sc.split == "test") & target]
-    print(f"[train] calib human windows: {cal_h.register.value_counts().to_dict()}; "
+    print(f"[train] calib human windows: {cal_h.pool.value_counts().to_dict()}; "
           f"test windows: {len(test)}", flush=True)
 
     def ops(col: str) -> list[dict]:
         # the threshold must hold the target FPR in *each* register: take the stricter one
         res = []
         for t in TARGET_FPRS:
-            per = {r: threshold_at_fpr(g[col].values, t) for r, g in cal_h.groupby("register")}
+            per = {r: threshold_at_fpr(g[col].values, t) for r, g in cal_h.groupby("pool")}
             thr = max(per.values())
             m = group_bootstrap(test, (test[col].values >= thr).astype(int))
             res.append({"target_fpr": t, "threshold": thr,
@@ -192,13 +214,40 @@ def main() -> None:
                         "specificity_ci95": m["specificity_ci95"],
                         "n_human_docs": m["n_human_docs"], "n_ai_docs": m["n_ai_docs"],
                         "calib_fpr": float((cal_h[col].values >= thr).mean()),
-                        "calib_fpr_by_register": {r: float((g[col].values >= thr).mean())
-                                                  for r, g in cal_h.groupby("register")},
+                        "calib_fpr_by_pool": {r: float((g[col].values >= thr).mean())
+                                                  for r, g in cal_h.groupby("pool")},
                         "n_calib_human": int(len(cal_h))})
         return res
 
     fused_ops = ops("fused")
     det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}  # thresholds on P(AI)
+
+    # ---- fused operating points per window-length band (additive contract field) -------
+    def band_ops() -> list[dict]:
+        res = []
+        for lo, hi in LENGTH_BANDS:
+            inb = lambda d: d[(d.n_words >= lo) & (d.n_words <= hi)]  # noqa: E731
+            ch, te = inb(cal_h), inb(test)
+            pts = []
+            for t in TARGET_FPRS:
+                per = {r: threshold_at_fpr(g.fused.values, t) for r, g in ch.groupby("pool")}
+                # a band may only be stricter than the global threshold: in-distribution calib
+                # humans score near 0 on long windows, so a looser band threshold does not hold
+                # its FPR on out-of-distribution human text
+                glob = next(o["threshold"] for o in fused_ops if o["target_fpr"] == t)
+                band_thr = max(per.values())
+                thr = max(band_thr, glob)
+                m = group_bootstrap(te, (te.fused.values >= thr).astype(int), n=300)
+                pts.append({"target_fpr": t, "threshold": thr, "band_calib_threshold": band_thr,
+                            "sensitivity": m["sensitivity"], "specificity": m["specificity"],
+                            "sensitivity_ci95": m["sensitivity_ci95"],
+                            "specificity_ci95": m["specificity_ci95"],
+                            "n_human": m["n_human"], "n_ai": m["n_ai"],
+                            "calib_fpr_by_pool": {r: float((g.fused.values >= thr).mean())
+                                                      for r, g in ch.groupby("pool")},
+                            "n_calib_human_by_pool": ch.pool.value_counts().to_dict()})
+            res.append({"min_words": lo, "max_words": hi, "operating_points": pts})
+        return res
 
     # ---- cascade band for the cheap stage -----------------------------------------------
     cal_ai = sc[(sc.split == "calib") & (sc.label == 1) & target]
@@ -287,11 +336,21 @@ def main() -> None:
         "operating_points_measured_on": "split=test, academic + informal registers, no attack "
                                         "(windows); each threshold is the stricter of the ones "
                                         "giving the target FPR on split=calib human academic "
-                                        "windows and on calib human informal windows",
+                                        "windows and on calib human informal windows"
+                                        + (" and on held-aside unseen-domain human windows "
+                                           "(split=calib_ood, pool 'unfamiliar')"
+                                           if a.ood_calib else ""),
         # Not "cascade": the backend compares cascade.low/high with its *heuristic* cheap score,
         # which would skip the expensive detectors on a meaningless number. Absent = run them
         # everywhere (fail-safe) until the backend's cheap score is P_tfidf.
         "cascade_tfidf": cascade,
+        # Additive: fused thresholds per window length = max(global threshold, the
+        # stricter-of-registers threshold on calib humans of that band). A reader that ignores
+        # this field uses "operating_points" for every window, as before.
+        "operating_points_by_length": {
+            "length_measure": "words in the normalised window (n_words)",
+            "bands": band_ops(),
+        },
         "data": {"windows_by_split_label": summary["by_split_label"],
                  "provenance": "research/data/manifests/provenance.json"},
         "eval": {},  # filled by pipeline.evaluate

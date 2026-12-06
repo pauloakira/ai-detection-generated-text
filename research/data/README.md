@@ -43,6 +43,25 @@ python -m pipeline.publish 2026.12.0             # 8. copy the validated version
 python -m pipeline.manifest                      # provenance.json (checksums, counts, skipped sources)
 ```
 
+Fine-tuned ModernBERT (`2026.12.1`, docs §8). The GPU run is billed to the Modal account
+(`uv pip install modal`, `modal setup`):
+
+```bash
+python -m pipeline.finetune export               # train-split windows -> <SSD>/datasets/finetune/ (17 MB)
+FT_GPU=L4 modal run -m pipeline.finetune_modal --mode timing   # 60 steps, ~1 min
+FT_GPU=L4 modal run -m pipeline.finetune_modal --mode full     # 2 epochs, ~14 min -> <SSD>/models/modernbert-ft-<date>/
+python -m pipeline.features modernbert_ft        # re-score every window locally (~33 min, resumable)
+python -m pipeline.train --version 2026.12.1 --mb modernbert_ft
+python -m pipeline.train --version 2026.12.2 --mb modernbert_ft --ood-calib   # thresholds also held on half the unseen-domain humans (docs §8.7)
+python -m pipeline.evaluate --version 2026.12.1
+python -m pipeline.bands 2026.12.0 2026.12.1     # length-band operating points -> reports/bands_*.md
+python -m pipeline.validate "/Volumes/External SSD/_ai_data/datasets/staging_calibration/2026.12.1/calibration.json" --rescore 2000
+modal app list; modal volume list                # nothing left running or stored
+```
+
+Do not `publish` a version whose `detectors.modernbert.model_sha256` is set until the backend
+loads local weights (docs §8.5).
+
 Steps 5–7 never re-run a language model once the feature parquet exists; re-training or
 re-calibrating takes a few minutes.
 
@@ -59,6 +78,9 @@ re-calibrating takes a few minutes.
 | `pipeline/zeroshot.py` | GPT-2 vs Qwen2.5-1.5B / Binoculars zero-shot comparison (diagnostic) |
 | `pipeline/diagnose.py` | Score an external document's windows read-only (scratch output only) |
 | `pipeline/publish.py` | Copy a validated version to the folder the app loads |
+| `pipeline/finetune.py` | ModernBERT fine-tune (export, train; plain PyTorch on CUDA/MPS/CPU) |
+| `pipeline/finetune_modal.py` | Runs `finetune.train` on one Modal GPU (timeout, no retries, temporary volume deleted) |
+| `pipeline/bands.py` | Length-band operating points and the fine-tune success criteria |
 | `pipeline/splits.py` | Document-level split rules (train / calib / test / unseen_domain / unseen_gen / adversarial) |
 | `pipeline/build.py` | Dedupe, window, write `<SSD>/datasets/windows/windows.parquet` |
 | `pipeline/features.py` | Batched GPT-2 / ModernBERT feature extraction on MPS |
@@ -77,5 +99,7 @@ re-calibrating takes a few minutes.
 <SSD>/datasets/raw/            local generations (localgen_*.parquet)
 <SSD>/datasets/windows/        windows.parquet (normalised window text + split)
 <SSD>/datasets/features/       gpt2/ and modernbert/ part-*.parquet keyed by win_id
+<SSD>/models/                  fine-tuned ModernBERT weights (modernbert-ft-<date>/)
+<SSD>/datasets/finetune/       ft_data.parquet (uploaded), ft_roles.parquet (ft / fuse / monitor)
 <SSD>/calibration/<version>/   calibration.json, classical_tfidf.joblib (published; staging + scores.parquet in datasets/staging_calibration)
 ```

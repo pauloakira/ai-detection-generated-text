@@ -16,6 +16,20 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > **Bottom line (§7): recalibration is not enough.** Long academic windows are detected well;
 > short passages and informal text from current models are not (the user's AI notes: 0 of 6).
 > The earlier interim calibration `pre-localgen` is superseded; its adversarial rows were void.
+>
+> **Calibration `2026.12.1` (2026-12-05, staging only, §8).** It uses our ModernBERT fine-tune
+> (one Modal L4, 836 s, $0.22 metered). Held-out Grok-4.3 TPR at 1 % FPR goes from 50.6 % to
+> 93.7 % (academic), and DetectRL-X recall at 5 % goes from 54 % to 99 %. Three things still
+> miss: short windows (Grok 29.9 % at 0–100 words, against a 40 % target), human false positives
+> on unfamiliar text (thesis 14.7 % at the 5 % threshold), and the AI notes (still 0 of 6). It is
+> not published until the app can load local weights (§8.5).
+>
+> **Calibration `2026.12.2` (2026-12-05, published to `<SSD>/calibration/` on the user's approval; needs an app build with the local-weights loader, PR #1 `6abd6d0`; §8.7).** The same models as 2026.12.1,
+> but the thresholds must also hold on half of the unseen-domain human documents. Held-out
+> unfamiliar human FPR is back to 1.2 % / 4.7 % (2026.12.0: 1.0 % / 4.5 %), with detection far
+> above 2026.12.0. The thesis, scored as a pure test, is at 6.7 % (target 5 % or fewer). The
+> notes are still 0 of 6, and short-window recall at an honest 1 % FPR is no better than in 2026.12.0.
+> 2026.12.0 stays published as the fallback; 2026.12.1 stays in staging and is not to be published.
 
 ---
 
@@ -285,7 +299,7 @@ missed completely. No threshold choice fixes this: §5.3 shows the separation is
 7. **Calibration error** on informal text is high (fused ECE 0.413): P(AI) there is not a
    probability.
 
-### Fine-tuning proposal (not run; the user decides)
+### Fine-tuning proposal (as written before the run; the result is §8)
 
 - **Model:** fine-tune `GeorgeDrayson/modernbert-ai-detection` (149.6 M parameters) end to end
   as a binary classifier; keep TF-IDF as the cheap stage; drop or keep GPT-2 in the fusion by
@@ -308,3 +322,172 @@ missed completely. No threshold choice fixes this: §5.3 shows the separation is
 - **Risk:** over-fitting to the five training generators' style; the held-out Grok and
   DetectRL-X numbers are the check.
 
+
+## 8. Fine-tuned ModernBERT (`2026.12.1`, staging only)
+
+`2026.12.1` replaces the published ModernBERT checkpoint with our fine-tune of it. GPT-2 features
+and TF-IDF are unchanged. It is validated (rescore max |dp| 2.4e-08) but **not published** to
+`<SSD>/calibration/`, because the app cannot load local weights yet (8.5).
+
+### 8.1 What was run
+
+- **Data uploaded:** `split == "train"` windows only (public corpora and our own generations):
+  17,878 fine-tuning windows plus a 1,500-window monitoring slice, 17 MB in total. The train
+  split's document groups are divided by a hash of `group_id`: about 70 % `ft` (fine-tune) and
+  30 % `fuse`. The fine-tune never sees `fuse`, and train.py fits the ModernBERT logistic map and
+  the fusion **only on `fuse` rows** (7,769 windows). The fusion weights are therefore not fitted
+  on memorised scores. Held-out generators and domains, calib, test, adversarial and the user's
+  documents never left the Mac.
+- **Training:** `pipeline/finetune.py` (plain PyTorch, also runs on MPS), launched by
+  `pipeline/finetune_modal.py` on one Modal **L4**. Starting checkpoint
+  `GeorgeDrayson/modernbert-ai-detection`; 2 epochs, batch 32, AdamW lr 2e-5, linear warm-up and
+  decay, class-weighted cross-entropy, bf16 autocast, 512 tokens. Each window is replaced by a
+  random 40–200-word crop with probability 0.5.
+- **Measured cost:** timing test 0.69 s/step (46 windows/s, 12.6 GB peak). Full run 1,118 steps,
+  780 s of training, 836 s wall. Modal metered **$0.21–0.22** for both runs, covered by the
+  plan's free credits ($0.00 billed). The app, containers and volume were removed afterwards.
+  Re-scoring 88,297 windows on the Mac (MPS fp16) ran at 45 windows/s, about 33 min.
+- **Weights:** `<SSD>/models/modernbert-ft-20261205/` (598 MB safetensors, sha256 `82ccbfc2…0e49b26`).
+  Monitoring AUROC 0.869 → 0.998. That slice is in-distribution, so this is not a held-out result.
+- **Fusion:** `sigmoid(-5.60 + 0.68·gpt2 + 7.39·modernbert + 3.02·tfidf)`. Thresholds 0.946 (1 %)
+  and 0.117 (5 %).
+
+### 8.2 Main test sets, fused (2026.12.0 → 2026.12.1)
+
+| Set | AUROC | TPR @1 % | FPR @1 % | TPR @5 % | FPR @5 % |
+|---|---|---|---|---|---|
+| In-domain academic | 0.982 → 0.996 | 79.4 → 93.1 % | 0.8 → 0.8 % | 91.8 → 98.6 % | 4.8 → 4.6 % |
+| Academic + informal | 0.967 → 0.994 | 71.0 → 86.9 % | 0.7 → 0.8 % | 84.4 → 97.7 % | 4.6 → 4.7 % |
+| Informal | 0.949 → 0.969 | 11.6 → 42.6 % | 0.0 → 0.6 % | 32.2 → 91.9 % | 1.7 → 6.0 % |
+| Grok-4.3 academic (held out) | 0.943 → 0.997 | 50.6 → 93.7 % | | 73.8 → 99.3 % | |
+| Grok-4.3 informal (held out, n = 55) | 0.967 → 0.996 | 38.2 → 83.6 % | | 65.5 → 100 % | |
+| Unseen generators (all) | 0.953 → 0.995 | 50.5 → 85.8 % | 0.6 → 0.8 % | 72.5 → 98.5 % | 3.5 → 4.5 % |
+| Unseen academic fields | 0.966 → 0.999 | 54.1 → 91.6 % | 0.1 → 0.0 % | 72.9 → 98.5 % | 0.9 → 0.2 % |
+| Unseen domains (all) | 0.826 → 0.955 | 24.1 → 56.0 % | 0.7 → **2.0 %** | 43.8 → 90.5 % | 4.3 → **8.7 %** |
+| Adversarial | 0.855 → 0.916 | 57.6 → 71.7 % | 1.4 → 1.3 % | 69.9 → 83.7 % | 7.0 → 7.8 % |
+
+Calibration error (ECE) on informal text drops from 0.413 to 0.093.
+
+**The cost is false positives on human text unlike the calibration humans.** At the 5 %
+threshold: DetectRL-X webtext humans 33.0 → 57.3 %, SEO 21.9 → 34.6 %, news 0.2 → 11.0 %; MAGE
+TL;DR 7.2 → 21.7 %, SQuAD 2.8 → 12.5 %; arXiv abstracts 12.1 → 18.3 %. Human academic paper and
+thesis-abstract windows stay at 0–3 %. The fine-tuned model scores almost every in-distribution
+human near 0, so the 5 % threshold falls to 0.117, and human text from other sources clears it
+easily.
+
+### 8.3 Length bands (`reports/bands_2026.12.1.md`)
+
+`operating_points_by_length` is a new, additive field. Per band, the threshold is the stricter of
+the per-register thresholds on that band's calib humans, but **never looser than the global
+threshold**. Without that floor, the 301–400-word band's 5 % threshold fell to 0.014, and 41 %
+of the thesis windows were flagged. Held-out Grok-4.3 TPR at the per-band 1 % threshold:
+
+| Window words | 2026.12.0 | 2026.12.1 | Target | Test human FPR (2026.12.1) |
+|---|---|---|---|---|
+| 0–100 | 1.5 % | 29.9 % | ≥ 40 % | 0.4 % |
+| 101–200 | 16.5 % | 72.9 % | ≥ 60 % | 1.1 % |
+| 201–300 | 44.8 % | 94.0 % | ≥ 60 % | 0.5 % |
+| 301–400 | 79.6 % | 93.9 % | ≥ 60 % | 0.0 % |
+
+With the single global thresholds, short windows still over-flag humans: 0–100 words, 6.0 % at
+the 1 % threshold and 25.7 % at the 5 % one. The per-band thresholds are what make short windows
+usable.
+
+### 8.4 Success criteria
+
+| Criterion (from §7) | Result | |
+|---|---|---|
+| Grok-4.3, 101–400 words, TPR ≥ 60 % at the per-band 1 % threshold | 72.9 / 94.0 / 93.9 % | **met** |
+| Grok-4.3, 40–100 words, TPR ≥ 40 % at the per-band 1 % threshold | 29.9 % (n = 67) | **missed** |
+| DetectRL-X Gemini-2.5-Flash + GPT-4o, TPR at the 5 % threshold ≥ 70 % | 99.4 % (54.2 % before) | **met** |
+| Thesis ≤ 5 % of windows at or above the 5 % threshold | 14.7 % (12.3 % before); likely AI 0.6 % (3.1 % before) | **missed** |
+| ≥ 4 of 6 note passages at or above the 5 % threshold | 0 of 6; fused P(AI) 0.005–0.013 | **missed** |
+
+The user's documents were scored on this Mac (`pipeline.diagnose`); no text left it. The thesis
+windows are 291–400 words long, so the per-band and global thresholds coincide there. Its median
+P(AI) fell from 0.116 to 0.011, but the tail sits above a 5 % threshold that is now very low
+(0.117). The fine-tuned ModernBERT is *more* confident that the notes are human (median P(AI)
+0.005, was 0.032). The notes are 48–238 words long, and none of the three detectors scores them
+above 0.42.
+
+A single "uncertain" threshold of about 0.9 would bring the thesis to 3.7 %, keep test human FPR
+at 1.2 % and held-out Grok TPR at 96.6 %. That number was found by looking at the thesis, though,
+so it is **not adopted**: it would be tuned on the evaluation document.
+
+### 8.5 What the app needs before 2026.12.1 can be published
+
+`detectors.modernbert.model` is now `"models/modernbert-ft-20261205"`, a path relative to the
+data root (`MODELS_DIR`). The new field `model_sha256` signals that the weights are local.
+`EncoderDetector` must load from `MODELS_DIR / model` when `model_sha256` is present, and mark
+the detector unavailable if the folder is missing (never fall back to the Hub model). Optional:
+pick the fused thresholds from `operating_points_by_length` by window word count; readers that
+ignore the field use `operating_points` as today. Exact fields and an example are in the shared
+notes (`data-engineer_modernbert-ft-loader-contract.md`).
+
+### 8.6 What would close the remaining gaps (not run)
+
+1. **Thresholds that hold on unfamiliar human text.** Choose the 5 % threshold on a calib pool
+   that includes human text from outside the training domains: move part of the unseen-domain
+   human documents (DetectRL-X news/webtext/SEO, MAGE SQuAD/XSum) from evaluation into calib, and
+   keep the rest for testing. No GPU and no spend; a re-split and retrain take minutes.
+2. **Short windows (0–100 words).** Recall at an honest 1 % FPR is the weak point (29.9 %, n = 67).
+   More short training text from current generators would help, but that needs new generation
+   (Poe spend), so it is left for the user to decide.
+3. **The notes.** Every detector puts them firmly on the human side, which looks like a domain gap
+   (short, structured personal notes) rather than a threshold problem. Closing it needs
+   examples of that style from current models, which also means generation spend. It is not
+   proposed without the user's go-ahead, and nothing from the notes may be used as training data.
+
+### 8.7 Thresholds that hold on unfamiliar human text (`2026.12.2`)
+
+`python -m pipeline.train --version 2026.12.2 --mb modernbert_ft --ood-calib` uses the same
+models and fusion as 2026.12.1. Half of the unseen-domain human documents (by a hash of
+`group_id`: 2,495 windows from 12 domains, including DetectRL-X news/webtext/SEO/wiki/novel,
+MAGE SQuAD/XSum/HellaSwag and the held-out peS2o fields) move to `split = calib_ood` and form a
+third threshold pool, "unfamiliar". Each threshold is the stricter of the academic, informal and
+unfamiliar ones. The other half (2,593 windows) stays in evaluation, and Grok-4.3 stays entirely
+held out. The user's thesis and notes were not used to choose anything; they were scored
+afterwards as a pure test.
+
+Thresholds: 0.967 (1 %) and 0.780 (5 %). In 2026.12.1 they were 0.946 and 0.117. The
+unfamiliar pool sets both.
+
+**Held-out unseen-domain humans** (the same 2,593 windows for every version; FPR at the 1 % / 5 % threshold):
+
+| | 2026.12.0 | 2026.12.1 | 2026.12.2 |
+|---|---|---|---|
+| All | 1.0 / 4.5 % | 2.0 / 7.9 % | 1.2 / 4.7 % |
+| DetectRL-X webtext | 8.3 / 32.1 % | 18.6 / 55.8 % | 12.2 / 39.1 % |
+| DetectRL-X SEO | 5.3 / 24.3 % | 11.2 / 33.6 % | 6.6 / 21.7 % |
+
+**Main sets, fused** (TPR / FPR at the 1 % and 5 % thresholds):
+
+| Set | 2026.12.0 | 2026.12.2 |
+|---|---|---|
+| In-domain academic | 79.4 / 0.8 %, 91.8 / 4.8 % | 89.3 / 0.6 %, 96.9 / 1.7 % |
+| Academic + informal | 71.0 / 0.7 %, 84.4 / 4.6 % | 81.6 / 0.6 %, 95.6 / 1.8 % |
+| Informal | 11.6 / 0.0 %, 32.2 / 1.7 % | 27.1 / 0.2 %, 86.4 / 3.2 % |
+| Grok-4.3 academic (held out) | 50.6 %, 73.8 % | 87.8 %, 98.5 % |
+| Grok-4.3 informal (held out) | 38.2 %, 65.5 % | 70.9 %, 98.2 % |
+| Adversarial | 57.6 / 1.4 %, 69.9 / 7.0 % | 66.8 / 0.9 %, 78.7 / 2.9 % |
+
+Human FPR at the 5 % threshold, arXiv abstracts: 12.1 → 7.5 %; MAGE SciGen 15.9 → 6.2 %; TL;DR 7.2 → 13.3 %.
+
+**Success criteria** (2026.12.2):
+
+| Criterion | Result | |
+|---|---|---|
+| Grok-4.3, 101–400 words, TPR ≥ 60 % at the per-band 1 % threshold | 70.6 / 77.6 / 88.1 % | **met** |
+| Grok-4.3, 40–100 words, TPR ≥ 40 % at the per-band 1 % threshold | 1.5 % (same as 2026.12.0); 61.2 % at the per-band 5 % threshold | **missed** |
+| DetectRL-X Gemini-2.5-Flash + GPT-4o, TPR at the 5 % threshold ≥ 70 % | 98.4 % | **met** |
+| Thesis ≤ 5 % of windows at or above the 5 % threshold (pure test) | 6.7 % with global thresholds (6.1 % per band); likely AI 0.6 % (2026.12.0: 12.3 % and 3.1 %) | **missed (narrowly)** |
+| ≥ 4 of 6 note passages caught | 0 of 6 (max P(AI) 0.013) | **missed** |
+
+Short windows: unfamiliar short human text needs a 0.992 threshold to stay at 1 %, which leaves
+almost no recall at 0–100 words. The app currently applies only the global thresholds; for
+windows of 100 words or fewer these give a human FPR of 4.4 % at the 1 % threshold and 12.4 %
+at the 5 % one (2026.12.0: 2.8 % and 19.3 %).
+
+**App check:** the Software Engineer's loader (PR #1, `6abd6d0`) parses 2026.12.2 as
+calibrated, reports no missing detectors, and resolves the sha256-verified weights under
+`MODELS_DIR`. It does not read `operating_points_by_length` (global thresholds only).
