@@ -4,6 +4,8 @@
 import type { DocumentReport, Share } from '../../domain/entities';
 import { formatShare, pct } from '../../application/DocumentScan';
 
+// Bars show raw band shares only (likely AI, uncertain, rest likely human), so the
+// segments always add up to at most 100%.
 function ShareBar({ ai, uncertain }: { ai: Share; uncertain: Share }) {
   const a = Math.min(1, Math.max(0, ai.estimate));
   const u = Math.min(1 - a, Math.max(0, uncertain.estimate));
@@ -33,22 +35,27 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
     <section className="report">
       <h2>Summary for review</h2>
       <p className="report__headline">
-        <strong>{formatShare(report.aiShare)}</strong> of passages show signs of AI generation
-        {quick ? ' (estimated from a sample, 95% interval)' : ''}.{' '}
-        <strong>{formatShare(report.uncertainShare)}</strong> are uncertain.
+        <strong>{formatShare(report.aiShareObserved)}</strong> of passages are flagged likely AI,{' '}
+        <strong>{formatShare(report.uncertainShare)}</strong> uncertain and{' '}
+        <strong>{pct(report.humanShare.estimate)}</strong> likely human
+        {quick ? ' (estimated from a sample, 95% interval)' : ''}.
+        {report.correctionApplied && (
+          <> Allowing for the detectors' known error rates, an estimated{' '}
+            <strong>{formatShare(report.aiShare)}</strong> of passages are AI-written.</>
+        )}
         {report.nNotScorable > 0 && (
           <> Excluded as not scorable: <strong>{pct(report.notScorableShare, 1)}</strong> ({report.nNotScorable} of {report.nWindows} passages).</>
         )}
       </p>
-      <ShareBar ai={report.aiShare} uncertain={report.uncertainShare} />
+      <ShareBar ai={report.aiShareObserved} uncertain={report.uncertainShare} />
       <p className="report__disclaimer">{report.disclaimer}</p>
 
       <dl className="report__meta">
         <div><dt>Method</dt><dd>{quick ? 'Quick estimate (stratified sample)' : 'Full scan (every passage)'} — {STOP[report.stopReason] ?? report.stopReason}</dd></div>
         <div><dt>Scored</dt><dd>{report.nScored} of {report.nWindows} passages · {report.nNotScorable} not scorable ({pct(report.notScorableShare, 1)}) · full detectors on {report.nExpensive}</dd></div>
         <div><dt>Calibration</dt><dd>{report.calibrated ? report.calibrationVersion : 'uncalibrated'} · correction: {report.correction}</dd></div>
-        {report.calibrated && (
-          <div><dt>Raw flag rate</dt><dd>{formatShare(report.aiShareObserved)} before correction</dd></div>
+        {report.correctionApplied && (
+          <div><dt>Corrected estimate</dt><dd>{formatShare(report.aiShare)} AI-written (raw flag rate {formatShare(report.aiShareObserved)}); chapters show raw counts</dd></div>
         )}
         <div><dt>Detectors</dt><dd>{report.detectors.join(', ')} ({report.tier} tier)</dd></div>
         <div><dt>Time</dt><dd>{(report.elapsedMs / 1000).toFixed(1)} s</dd></div>
@@ -64,8 +71,8 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
             <tr key={c.index}>
               <td><a href={`#chapter-${c.index}`}>{c.title}</a></td>
               <td>{quick ? `${c.nScored} / ${c.nWindows}` : c.nWindows}</td>
-              <td>{c.nScored ? formatShare(c.aiShare) : '–'}</td>
-              <td>{c.nScored ? pct(c.uncertainShare.estimate) : '–'}</td>
+              <td>{c.nScored ? `${c.nFlagged} of ${c.nScored} (${pct(c.aiShare.estimate)})` : '–'}</td>
+              <td>{c.nScored ? `${c.nUncertain} of ${c.nScored} (${pct(c.uncertainShare.estimate)})` : '–'}</td>
               <td>{c.nNotScorable}</td>
               <td className="chapters__bar"><ShareBar ai={c.aiShare} uncertain={c.uncertainShare} /></td>
             </tr>
@@ -74,6 +81,10 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
       </table>
 
       <h3>Flagged passages ({report.flagged.length})</h3>
+      <p className="muted">
+        Confidence is about how settled a passage's result is, not how high its score is: it is
+        low when the score is near the flag threshold or the detectors disagree.
+      </p>
       {report.flagged.length === 0 ? (
         <p className="muted">No passage crossed the flag threshold.</p>
       ) : (
@@ -84,7 +95,9 @@ export function ReportView({ report, onJump }: { report: DocumentReport; onJump:
                 Passage {w.index + 1}
               </button>{' '}
               · {report.chapters.find((c) => c.index === w.chapterIndex)?.title ?? ''} · score {pct(w.score)} · {w.confidence} confidence
-              <span className="muted"> ({Object.entries(w.signals).map(([k, v]) => `${k} ${pct(v)}`).join(', ')})</span>
+              {w.confidenceNote
+                ? <span className="muted">: {w.confidenceNote}</span>
+                : <span className="muted"> ({Object.entries(w.signals).map(([k, v]) => `${k} ${pct(v)}`).join(', ')})</span>}
             </li>
           ))}
         </ul>

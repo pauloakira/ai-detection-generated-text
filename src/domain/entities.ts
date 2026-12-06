@@ -70,6 +70,8 @@ export interface WindowScore {
   readonly cheapScore: number | null;
   readonly band: Band;
   readonly confidence: Confidence;
+  /** Why the confidence is what it is (distance to threshold, detector agreement). */
+  readonly confidenceNote: string;
   readonly stage: 'cheap' | 'full' | 'skipped';
   readonly signals: Readonly<Record<string, number>>;
 }
@@ -88,6 +90,9 @@ export interface ChapterSummary {
   readonly nWindows: number;
   readonly nNotScorable: number;
   readonly nScored: number;
+  readonly nFlagged: number;
+  readonly nUncertain: number;
+  /** Raw band shares (never error-corrected); with the likely-human rest they sum to 1. */
   readonly aiShare: Share;
   readonly uncertainShare: Share;
   readonly meanScore: number | null;
@@ -100,7 +105,9 @@ export interface DocumentReport {
   readonly nScored: number;
   readonly notScorableShare: number;
   readonly nExpensive: number;
+  /** Headline estimate: error-corrected when `correctionApplied`, else = aiShareObserved. */
   readonly aiShare: Share;
+  /** Raw band shares: aiShareObserved + uncertainShare + humanShare = 1. */
   readonly aiShareObserved: Share;
   readonly uncertainShare: Share;
   readonly humanShare: Share;
@@ -109,6 +116,7 @@ export interface DocumentReport {
   readonly calibrationVersion: string;
   readonly calibrated: boolean;
   readonly correction: string;
+  readonly correctionApplied: boolean;
   readonly tier: string;
   readonly detectors: readonly string[];
   readonly stopReason: string;

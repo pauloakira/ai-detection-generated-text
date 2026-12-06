@@ -84,7 +84,7 @@ export const DocumentText = memo(function DocumentText({
             <span
               className={`${cls}${isSel ? ' hl--selected' : ''}`}
               data-window={s.score?.index ?? s.windowIndex ?? undefined}
-              title={s.score ? `Passage ${s.score.index + 1}: ${pct(s.score.score)} · ${BAND_LABEL[s.score.band]} · ${s.score.confidence} confidence` : undefined}
+              title={s.score ? `Passage ${s.score.index + 1}: ${pct(s.score.score)} · ${BAND_LABEL[s.score.band]} · ${s.score.confidence} confidence${s.score.confidenceNote ? ` (${s.score.confidenceNote})` : ''}` : undefined}
             >
               {document.text.slice(s.start, s.end)}
             </span>
