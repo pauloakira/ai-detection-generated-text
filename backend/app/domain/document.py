@@ -78,6 +78,7 @@ class WindowScore:
     confidence: str  # low | medium | high
     stage: str  # "cheap" (cascade stopped early) | "full" (expensive detectors ran)
     signals: tuple[tuple[str, float], ...] = ()
+    confidence_note: str = ""  # why `confidence` is what it is, in plain words
 
     @property
     def flagged(self) -> bool:

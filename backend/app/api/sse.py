@@ -49,7 +49,8 @@ def window_score_json(ws: WindowScore) -> dict[str, Any]:
         "index": w.index, "chapter_index": w.chapter_index, "start": w.start, "end": w.end,
         "score": ws.score if scored else None,
         "cheap_score": ws.cheap_score if scored else None, "band": ws.band.value,
-        "confidence": ws.confidence, "stage": ws.stage, "signals": dict(ws.signals),
+        "confidence": ws.confidence, "confidence_note": ws.confidence_note if scored else "",
+        "stage": ws.stage, "signals": dict(ws.signals),
     }
 
 

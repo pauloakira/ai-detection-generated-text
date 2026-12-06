@@ -210,6 +210,46 @@ def rogan_gladen(observed: float, sensitivity: float, specificity: float) -> flo
     return min(1.0, max(0.0, (observed + specificity - 1.0) / youden))
 
 
+LEANS_AI = 0.5  # a detector's own probability at or above this "leans AI" (wording only)
+
+
+def _pct(x: float) -> str:
+    return f"{x:.0%}"
+
+
+def confidence_reason(score: float, threshold: float,
+                      signals: Sequence[tuple[str, float]]) -> str:
+    """Plain-language reason for the label `confidence_for` gives (same inputs, same cuts).
+
+    A high score can still be "low confidence": the label measures distance to the
+    flag threshold and agreement between detectors, not how high the score is.
+    """
+    margin = abs(score - threshold)
+    scores = [v for _, v in signals]
+    spread = (max(scores) - min(scores)) if len(scores) > 1 else 0.0
+    parts = []
+    if margin < 0.12:
+        parts.append(f"score {_pct(score)} is within 12 points of the flag threshold "
+                     f"({_pct(threshold)})")
+    if spread > 0.3:
+        hi = sorted((s for s in signals if s[1] >= LEANS_AI), key=lambda s: -s[1])
+        lo = sorted((s for s in signals if s[1] < LEANS_AI), key=lambda s: -s[1])
+        if hi and lo:
+            parts.append("detectors disagree: " + ", ".join(f"{n} {_pct(v)}" for n, v in hi)
+                         + " lean AI; " + ", ".join(f"{n} {_pct(v)}" for n, v in lo)
+                         + " lean human")
+        else:
+            top, low = max(signals, key=lambda s: s[1]), min(signals, key=lambda s: s[1])
+            parts.append(f"detectors differ widely ({top[0]} {_pct(top[1])}, "
+                         f"{low[0]} {_pct(low[1])})")
+    if not parts:
+        if margin >= 0.25:
+            return "score is far from the flag threshold and the detectors agree"
+        return (f"score {_pct(score)} is 12–25 points from the flag threshold "
+                f"({_pct(threshold)})")
+    return "; ".join(parts)
+
+
 def confidence_for(score: float, threshold: float, detector_scores: Sequence[float]) -> str:
     """low/medium/high from distance to the flag threshold and detector agreement."""
     margin = abs(score - threshold)

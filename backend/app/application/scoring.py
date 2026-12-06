@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from app.domain.calibration import Calibration, confidence_for
+from app.domain.calibration import Calibration, confidence_for, confidence_reason
 from app.domain.document import Band, Window, WindowScore
 from app.domain.models import Signal
 from app.domain.ports import BatchDetector, Detector
@@ -119,6 +119,7 @@ class WindowScorer:
             if cal.cascade_enabled and self._confident(score) and not self.unsure(cheap):
                 # The band is on the screen's own scale, not the fused one.
                 band = Band.LIKELY_HUMAN if score < cal.cascade_low else Band.LIKELY_AI
+        named = [(s.detector, s.score) for s in signals]
         return WindowScore(
             window=window,
             score=round(score, 4),
@@ -126,5 +127,6 @@ class WindowScorer:
             band=band,
             confidence=confidence_for(score, cal.flag_threshold, [s.score for s in signals]),
             stage=stage,
-            signals=tuple((s.detector, s.score) for s in signals),
+            signals=tuple(named),
+            confidence_note=confidence_reason(score, cal.flag_threshold, named),
         )

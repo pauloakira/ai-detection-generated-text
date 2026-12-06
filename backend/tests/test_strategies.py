@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from app.application.report import EstimateUpdate, Progress, ReportReady, WindowResult
@@ -83,13 +85,13 @@ def test_uncalibrated_cascade_runs_expensive_detectors_everywhere() -> None:
 
 
 def test_full_scan_applies_rogan_gladen_when_calibrated() -> None:
-    doc = make_doc([(8, 2)])
+    doc = make_doc([(32, 8)])  # ≥ MIN_PASSAGES_FOR_CORRECTION
     scorer = WindowScorer([FakeCheap()], [FakeExpensive()], calibrated(0.8, 0.9))
     _, (report,), _ = _split(list(FullScanStrategy(scorer, CTX).run(doc, _windows(doc))))
     assert report.ai_share_observed.estimate == pytest.approx(0.2)
     # (0.2 + 0.9 − 1)/(0.8 + 0.9 − 1) = 0.1/0.7
     assert report.ai_share.estimate == pytest.approx(0.1 / 0.7)
-    assert "Rogan" in report.correction
+    assert "Rogan" in report.correction and report.correction_applied
 
 
 def test_lite_tier_full_scan_uses_the_screen_only() -> None:
@@ -153,7 +155,7 @@ def test_quick_estimate_interval_coverage_over_many_runs() -> None:
 
 
 def test_quick_estimate_rogan_gladen_on_the_estimate() -> None:
-    doc = make_doc([(5, 5)])
+    doc = make_doc([(20, 20)])
     scorer = WindowScorer([FakeCheap()], [FakeExpensive()], calibrated(0.8, 0.9))
     opt = SamplingOptions(target_margin=0.0001, min_samples=1)
     _, (report,), _ = _split(list(SampledEstimateStrategy(scorer, CTX, opt).run(
@@ -242,3 +244,95 @@ def test_cascade_band_applies_to_its_own_detector_and_decides_the_band() -> None
     list(FullScanStrategy(WindowScorer([FakeCheap(0.92, 0.15)], [exp], missing), CTX)
          .run(doc, _windows(doc)))
     assert exp.seen == 6  # its screen did not run, so nothing may be skipped
+
+
+# --- shares add up; correction only where meaningful --------------------------------
+
+def _check_partition(report) -> None:
+    total = (report.ai_share_observed.estimate + report.uncertain_share.estimate
+             + report.human_share.estimate)
+    assert total == pytest.approx(1.0)
+    for c in report.chapters:
+        assert c.ai_share.estimate + c.uncertain_share.estimate <= 1.0 + 1e-9
+        if c.n_scored:
+            assert c.ai_share.estimate == pytest.approx(c.n_flagged / c.n_scored)
+            assert c.uncertain_share.estimate == pytest.approx(c.n_uncertain / c.n_scored)
+
+
+def test_small_chapter_shares_are_raw_and_never_exceed_100_percent() -> None:
+    """The reported bug: a 4-passage chapter, 3 flagged + 1 uncertain, showed
+    likely AI 92% (corrected) next to uncertain 25% (raw)."""
+    doc = make_doc([(1, 3), (30, 6)])
+    ws = _windows(doc)
+    unsure_text = next(w.text for w in ws if w.chapter_index == 0 and "zzai" not in w.text)
+
+    class OneUnsure(FakeExpensive):
+        def analyze_batch(self, texts):
+            out = super().analyze_batch(texts)
+            return [replace(sg, score=0.5) if t == unsure_text else sg
+                    for t, sg in zip(texts, out, strict=True)]
+
+    scorer = WindowScorer([FakeCheap()], [OneUnsure()], calibrated(0.82, 0.99))
+    _, (report,), _ = _split(list(FullScanStrategy(scorer, CTX).run(doc, ws)))
+    intro = report.chapters[0]
+    assert (intro.n_scored, intro.n_flagged, intro.n_uncertain) == (4, 3, 1)
+    assert intro.ai_share.estimate == pytest.approx(0.75)  # raw, not 0.91
+    assert intro.uncertain_share.estimate == pytest.approx(0.25)
+    _check_partition(report)
+    # 40 scored passages: the whole-document headline estimate is corrected.
+    assert report.correction_applied
+    assert report.ai_share_observed.estimate == pytest.approx(9 / 40)
+    assert report.ai_share.estimate == pytest.approx((9 / 40 + 0.99 - 1) / (0.82 + 0.99 - 1))
+
+
+def test_correction_needs_enough_passages() -> None:
+    doc = make_doc([(1, 3)])  # 4 passages: a corrected share would be meaningless
+    scorer = WindowScorer([FakeCheap()], [FakeExpensive()], calibrated(0.82, 0.99))
+    _, (report,), _ = _split(list(FullScanStrategy(scorer, CTX).run(doc, _windows(doc))))
+    assert not report.correction_applied
+    assert report.ai_share.estimate == report.ai_share_observed.estimate == pytest.approx(0.75)
+    assert "at least 30" in report.correction
+    _check_partition(report)
+
+
+def test_quick_estimate_chapters_are_raw_and_shares_partition() -> None:
+    doc = make_doc([(2, 3), (30, 10)])
+    scorer = WindowScorer([FakeCheap()], [FakeExpensive()], calibrated(0.82, 0.99))
+    opt = SamplingOptions(target_margin=0.0001, min_samples=5)
+    _, (report,), _ = _split(list(SampledEstimateStrategy(scorer, CTX, opt).run(
+        doc, _windows(doc))))
+    assert report.correction_applied  # 45 sampled
+    assert report.chapters[0].ai_share.estimate == pytest.approx(3 / 5)
+    _check_partition(report)
+
+
+def test_flagged_passage_with_disagreeing_detectors_explains_its_confidence() -> None:
+    """The reported case: score 99% shown as "low confidence" with no reason."""
+    from app.api.sse import window_score_json
+    from app.domain.calibration import confidence_for, confidence_reason
+
+    signals = [("modernbert", 0.99), ("lm_features_gpt2", 0.35),
+               ("classical_tfidf", 0.78), ("heuristic_baseline", 0.26)]
+    threshold = 0.92  # a calibrated 1%-FPR threshold sits high
+    assert confidence_for(0.99, threshold, [v for _, v in signals]) == "low"  # unchanged
+    note = confidence_reason(0.99, threshold, signals)
+    assert "detectors disagree" in note
+    assert "modernbert 99%, classical_tfidf 78% lean AI" in note
+    assert "lm_features_gpt2 35%, heuristic_baseline 26% lean human" in note
+    assert "within 12 points of the flag threshold (92%)" in note
+
+    # Through the scorer and onto the wire.
+    doc = make_doc([(0, 1)])
+    w = _windows(doc)[0]
+    scorer = WindowScorer([FakeCheap()], [FakeExpensive()], calibrated())
+    ws = scorer.finalize(w, scorer.screen([w])[0], scorer.score_expensive([w])[0])
+    assert ws.flagged and ws.confidence_note
+    assert window_score_json(ws)["confidence_note"] == ws.confidence_note
+
+
+def test_confident_passage_says_why() -> None:
+    from app.domain.calibration import confidence_reason
+
+    assert "far from the flag threshold and the detectors agree" in confidence_reason(
+        0.95, 0.6, [("a", 0.9), ("b", 0.95)])
+    assert "differ widely" in confidence_reason(0.95, 0.6, [("a", 0.55), ("b", 0.99)])

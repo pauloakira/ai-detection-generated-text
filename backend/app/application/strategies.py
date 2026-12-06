@@ -73,15 +73,27 @@ def _clip(x: float) -> float:
     return min(1.0, max(0.0, x))
 
 
-def _correction(scorer: WindowScorer) -> tuple[float, float, str, dict[str, float]]:
+# Rogan–Gladen is a population correction: it is applied to the document-level
+# estimate only, and only with at least this many scored passages. Below that the
+# corrected value swings by many points per passage and is not meaningful.
+MIN_PASSAGES_FOR_CORRECTION = 30
+
+
+def _correction(scorer: WindowScorer,
+                n_scored: int) -> tuple[float, float, str, dict[str, float]]:
+    """(Se, Sp, description, operating point). Se = Sp = 1 means no correction."""
     cal = scorer.calibration
     op = cal.operating_point(0.01)
     info = {"target_fpr": op.target_fpr, "threshold": op.threshold,
             "sensitivity": op.sensitivity, "specificity": op.specificity}
     if not cal.calibrated:
         return 1.0, 1.0, "none — uncalibrated (detector error rates unknown)", info
+    if n_scored < MIN_PASSAGES_FOR_CORRECTION:
+        return 1.0, 1.0, (f"none — only {n_scored} passages scored; the correction for "
+                          f"detector error needs at least {MIN_PASSAGES_FOR_CORRECTION}"), info
     text = (f"Rogan–Gladen with sensitivity {op.sensitivity:.2f} and specificity "
-            f"{op.specificity:.2f} at {op.target_fpr:.0%} FPR")
+            f"{op.specificity:.2f} at {op.target_fpr:.0%} FPR, on the whole-document "
+            "estimate only")
     return op.sensitivity, op.specificity, text, info
 
 
@@ -140,7 +152,7 @@ class FullScanStrategy:
 
     def _report(self, doc: Document, results: list[WindowScore], skipped: list[Window],
                 n_expensive: int, started: float) -> DocumentReport:
-        se, sp, correction, op = _correction(self.scorer)
+        se, sp, correction, op = _correction(self.scorer, len(results))
         n = len(results) or 1
         flagged = sum(r.flagged for r in results)
         unc = sum(r.band is Band.UNCERTAIN for r in results)
@@ -156,11 +168,13 @@ class FullScanStrategy:
             if not rs and not out:
                 continue
             k = len(rs) or 1
+            c_flag = sum(r.flagged for r in rs)
+            c_unc = sum(r.band is Band.UNCERTAIN for r in rs)
             chapters.append(ChapterSummary(
                 index=ch.index, title=ch.title, n_windows=len(rs) + out,
-                n_not_scorable=out, n_scored=len(rs),
-                ai_share=Share(_rg(sum(r.flagged for r in rs) / k, se, sp)),
-                uncertain_share=Share(sum(r.band is Band.UNCERTAIN for r in rs) / k),
+                n_not_scorable=out, n_scored=len(rs), n_flagged=c_flag, n_uncertain=c_unc,
+                ai_share=Share(c_flag / k),
+                uncertain_share=Share(c_unc / k),
                 mean_score=round(sum(r.score for r in rs) / k, 4) if rs else None,
             ))
         notes = _notes(self.scorer, self.ctx)
@@ -178,7 +192,8 @@ class FullScanStrategy:
             ai_share=Share(corrected),
             ai_share_observed=Share(observed),
             uncertain_share=Share(unc / n),
-            human_share=Share(_clip(1 - observed - unc / n)),
+            human_share=Share((len(results) - flagged - unc) / n),
+            correction_applied=(se, sp) != (1.0, 1.0),
             chapters=tuple(chapters),
             flagged=_flagged(results),
             calibration_version=self.scorer.calibration.label,
@@ -254,7 +269,9 @@ class SampledEstimateStrategy:
         sampled: dict[int, WindowScore] = {}
         taken = {k: 0 for k in keys}
         max_n = min(n, max(1, math.ceil(opt.max_fraction * n)))
-        se, sp, _, _ = _correction(scorer)
+        # The stopping rule always uses the corrected margin (wider, so stricter); what is
+        # shown follows the report's rule (corrected only from MIN_PASSAGES_FOR_CORRECTION).
+        se, sp, _, _ = _correction(scorer, n_scored=max(n, MIN_PASSAGES_FOR_CORRECTION))
         stop_reason = "exhausted"
         batch_no = 0
 
@@ -298,10 +315,11 @@ class SampledEstimateStrategy:
                     yield WindowResult(ws)
                 yield Progress("sampling", len(sampled), n)
 
-            est = rogan_gladen_interval(self._estimate(keys, strata_idx, taken, sampled, f),
-                                        se, sp)
-            yield EstimateUpdate(len(sampled), n, Share(est.estimate, est.low, est.high),
-                                 batch_no)
+            raw_est = self._estimate(keys, strata_idx, taken, sampled, f)
+            est = rogan_gladen_interval(raw_est, se, sp)
+            shown = est if len(sampled) >= MIN_PASSAGES_FOR_CORRECTION else raw_est
+            yield EstimateUpdate(len(sampled), n,
+                                 Share(shown.estimate, shown.low, shown.high), batch_no)
             if len(sampled) >= n:
                 stop_reason = "exhausted"
                 break
@@ -354,7 +372,7 @@ class SampledEstimateStrategy:
     def _report(self, doc, windows, skipped, keys, strata_idx, taken, sampled, f, stop_reason,
                 started) -> DocumentReport:
         scorer = self.scorer
-        se, sp, correction, op = _correction(scorer)
+        se, sp, correction, op = _correction(scorer, len(sampled))
         raw = self._estimate(keys, strata_idx, taken, sampled, f, "ai")
         corrected = rogan_gladen_interval(raw, se, sp)
         unc = self._estimate(keys, strata_idx, taken, sampled, f, "unc")
@@ -365,14 +383,15 @@ class SampledEstimateStrategy:
             if not ck and not out:
                 continue
             c_raw = self._estimate(ck, strata_idx, taken, sampled, f, "ai")
-            c_cor = rogan_gladen_interval(c_raw, se, sp)
             c_unc = self._estimate(ck, strata_idx, taken, sampled, f, "unc")
             idx = [i for k in ck for i in strata_idx[k]]
             done = [sampled[i] for i in idx if i in sampled]
             chapters.append(ChapterSummary(
                 index=ch.index, title=ch.title, n_windows=len(idx) + out,
                 n_not_scorable=out, n_scored=len(done),
-                ai_share=Share(c_cor.estimate, c_cor.low, c_cor.high),
+                n_flagged=sum(w.flagged for w in done),
+                n_uncertain=sum(w.band is Band.UNCERTAIN for w in done),
+                ai_share=Share(c_raw.estimate, c_raw.low, c_raw.high),
                 uncertain_share=Share(c_unc.estimate, c_unc.low, c_unc.high),
                 mean_score=round(sum(s.score for s in done) / len(done), 4) if done else None,
             ))
@@ -399,6 +418,7 @@ class SampledEstimateStrategy:
             ai_share_observed=Share(raw.estimate, raw.low, raw.high),
             uncertain_share=Share(unc.estimate, unc.low, unc.high),
             human_share=Share(human),
+            correction_applied=(se, sp) != (1.0, 1.0),
             chapters=tuple(chapters),
             flagged=_flagged(results),
             calibration_version=scorer.calibration.label,
