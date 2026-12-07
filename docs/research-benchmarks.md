@@ -208,6 +208,12 @@ about 70 % of the cost; leave it out with `--benches raid_slice,mage,detectrl`.
   independent. The authors' RAID-trained variant is not the one we use.
 - **Our own fitting:** we used RAID train abstracts, MAGE train and MAGE valid. The RAID slice
   and the MAGE loader exclude them.
-- **DetectRL against MAGE:** OVERLAP_PLACEHOLDER
+- **DetectRL against MAGE**, all splits (public data only, measured 2026-12-08):
+  - 0 of 48,586 unique DetectRL texts are exact copies of a MAGE window.
+  - 277 (0.57 %) are near duplicates (estimated Jaccard ≥ 0.7): 128 human and 149 AI.
+  - They are concentrated in Yelp human reviews (2.2 %) and XSum human texts (0.7 %).
+  - Our corpus took only a sample of MAGE train and valid, so DetectRL's overlap with our own
+    windows can be no higher than this. The leak index measures the real figure and leaves
+    those texts out of the `independent` view.
 - **Against our own windows:** the leak index needs the SSD; it is the first step of the next
   session.
