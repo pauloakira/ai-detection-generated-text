@@ -141,11 +141,14 @@ class ModelFeatures:
         self.mb = AutoModelForSequenceClassification.from_pretrained(
             src, revision=rev, dtype=dtype).to(dev).eval()
 
-    def __call__(self, texts: list[str], gpt2_tokens: int = 8192,
+    def __call__(self, texts: list[str], gpt2_tokens: int | None = None,
                  mb_tokens: int = 16384) -> pd.DataFrame:
         from ..features import gpt2_batch_features
 
         torch = self.torch
+        # GPT-2 materialises [batch, tokens, 50257] logits several times over: 4096 tokens per
+        # batch on MPS (as pipeline.features), 8192 on a 24 GB CUDA card
+        gpt2_tokens = gpt2_tokens or (8192 if self.dev == "cuda" else 4096)
         n = len(texts)
         out = {k: np.full(n, np.nan) for k in
                ("log_ppl", "log_rank", "entropy", "fastdetect_crit", "n_tokens", "ll_std", "logit")}

@@ -118,7 +118,7 @@ def build(out: Path) -> Path:
                         columns=["text", "split", "label", "group_id"])
     split = w.split.astype(str).values.copy()
     ood = (w.split == "unseen_domain") & (w.label == 0)
-    split[ood.values] = np.where(w.group_id[ood].map(ood_role) == "calib_ood", "calib_ood",
+    split[ood.values] = np.where(w.group_id[ood].map(ood_role) == "calib", "calib_ood",
                                  "unseen_domain")
     # windows.parquet holds normalised window text already; normalise() is idempotent
     texts = [normalise(t) for t in w.text]
