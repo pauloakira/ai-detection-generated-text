@@ -125,16 +125,20 @@ def plan_full(win_per_text: dict[str, list[int]], timing: dict, gpu: str, gpus: 
     gpus = max(1, min(gpus, len(shards)))
     load = float(timing.get("load_s", 120))
     projected = prep_spent_usd + (sum(s.projected_s for s in shards) + gpus * load) * r
+    need = max(s.projected_s for s in shards) * TIMEOUT_FACTOR + SHARD_SLACK_S
+    minimum = max(projected * SAFETY,
+                  prep_spent_usd + (len(shards) * need + gpus * STARTUP_TIMEOUT_S) * r)
     if projected * SAFETY > max_usd:
         raise BudgetError(f"projected ${projected:.2f} x safety {SAFETY} = "
-                          f"${projected * SAFETY:.2f} > --max-usd {max_usd}; nothing started")
-    need = max(s.projected_s for s in shards) * TIMEOUT_FACTOR + SHARD_SLACK_S
+                          f"${projected * SAFETY:.2f} > --max-usd {max_usd}; nothing started "
+                          f"(smallest --max-usd that passes: {math.ceil(minimum * 100) / 100})")
     room = (max_usd - prep_spent_usd - gpus * STARTUP_TIMEOUT_S * r) / (len(shards) * r)
     timeout = int(min(MAX_SHARD_S, room))
     if timeout < need:
         raise BudgetError(f"--max-usd {max_usd} leaves a shard timeout of {timeout}s, below the "
                           f"{need:.0f}s a shard may need ({TIMEOUT_FACTOR}x projection + "
-                          f"{SHARD_SLACK_S}s); raise --max-usd or use smaller shards")
+                          f"{SHARD_SLACK_S}s); smallest --max-usd that passes: "
+                          f"{math.ceil(minimum * 100) / 100}")
     ceiling = prep_spent_usd + (len(shards) * timeout + gpus * STARTUP_TIMEOUT_S) * r
     assert ceiling <= max_usd + 1e-9
     return Plan(gpu, gpus, shards, timeout, projected, ceiling, r)

@@ -96,19 +96,26 @@ def load_scores(run_dir: Path) -> dict[str, pd.DataFrame]:
     return out
 
 
-def report(run_dir: Path, cal: Calibration | None = None) -> tuple[Path, Path]:
-    from ..paths import REPORTS
-
+def report(run_dir: Path, cal: Calibration | None = None, out_dir: Path | None = None,
+           predictions: bool = True) -> tuple[Path, Path]:
+    """Evaluate a run directory; write bench_<run_id>.{json,md} to out_dir (default: the repo's
+    reports/) and, if raid_test was scored, raid_predictions.json into the run directory."""
     meta = json.loads((run_dir / "meta.json").read_text())
-    ours = {0.01: None, 0.05: None}
     if cal is not None:
-        ours = {f: cal.thresholds[f] for f in ours}
+        ours = {f: cal.thresholds[f] for f in (0.01, 0.05)}
     else:
         ours = {float(k): v for k, v in meta["thresholds_ours"].items()}
-    res = metrics.evaluate(load_scores(run_dir), ours, INDEPENDENCE)
+    scores = load_scores(run_dir)
+    res = metrics.evaluate(scores, ours, INDEPENDENCE)
     res["meta"] = meta
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    j, m = REPORTS / f"bench_{meta['run_id']}.json", REPORTS / f"bench_{meta['run_id']}.md"
+    if predictions and "raid_test" in scores:
+        res["raid_predictions"] = metrics.raid_predictions(
+            scores["raid_test"], run_dir / "raid_predictions.json")
+    if out_dir is None:
+        from ..paths import REPORTS
+        out_dir = REPORTS
+    out_dir.mkdir(parents=True, exist_ok=True)
+    j, m = out_dir / f"bench_{meta['run_id']}.json", out_dir / f"bench_{meta['run_id']}.md"
     j.write_text(json.dumps(res, indent=1, default=str))
     m.write_text(metrics.markdown(res, meta))
     print(f"[bench] report -> {m}")
