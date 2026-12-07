@@ -156,24 +156,27 @@ def raid_slice(cache: Path, n: int = 100_000, files: int = 10,
     def take(df: pd.DataFrame, k: int) -> pd.DataFrame:
         return df.iloc[rng.permutation(len(df))[:k]]
 
+    def strat(df: pd.DataFrame, keys, k: int) -> pd.DataFrame:
+        parts = [take(g, k) for _, g in df.groupby(keys)]
+        return pd.concat(parts) if parts else df.iloc[:0]
+
     # stratified by domain (RAID's files are ordered, file 0000 is all abstracts); humans:
     # half clean, half attacked, so benchmark thresholds rest on enough clean humans
     hum, ai = [], []
     for fn in s["files"][:files]:   # file by file, so memory stays at one file (~240 MB)
         t = pq.read_table(_hf(s["repo_id"], fn, s["revision"], cache), columns=cols).to_pandas()
-        abstracts = t.domain == "abstracts"
-        ours = t.source_id[abstracts].map(lambda g: _base_split(f"raid:{g}") != "test")
-        t = t[~ours.reindex(t.index, fill_value=False)]
+        ours = np.array([d == "abstracts" and _base_split(f"raid:{g}") != "test"
+                         for d, g in zip(t.domain, t.source_id)], dtype=bool)
+        t = t[~ours]
         h = t[t.model == "human"]
-        hum.append(pd.concat([take(g, n // 4) for _, g in h.groupby(["domain", h.attack == "none"])]))
+        hum.append(strat(h, ["domain", h.attack == "none"], n // 4))   # some files have no humans
         a = t[t.model != "human"]
-        ai.append(pd.concat([take(g, n) for _, g in a.groupby("domain")]))
+        ai.append(strat(a, "domain", n))
     hum, ai = pd.concat(hum), pd.concat(ai)
     doms = sorted(set(hum.domain) | set(ai.domain))
     n_h = n // 4
-    hum = pd.concat([take(g, max(1, n_h // (2 * len(doms))))
-                     for _, g in hum.groupby(["domain", hum.attack == "none"])])
-    ai = pd.concat([take(g, max(1, (n - len(hum)) // len(doms))) for _, g in ai.groupby("domain")])
+    hum = strat(hum, ["domain", hum.attack == "none"], max(1, n_h // (2 * len(doms))))
+    ai = strat(ai, "domain", max(1, (n - len(hum)) // len(doms)))
     d = pd.concat([hum, ai])
     dec = d.decoding.fillna("").astype(str) + np.where(d.repetition_penalty.astype(str) == "yes",
                                                         "+rep", "")
