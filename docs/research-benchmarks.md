@@ -5,8 +5,10 @@ benchmarks, so its numbers can be compared with published detectors. It scores t
 detector and each detector alone: the fine-tuned ModernBERT, `lm_features_gpt2` and
 `classical_tfidf`.
 
-**Status (2026-12-08): code ready, not run.** Nothing has run on Modal, not even the timing
-test, and nothing has been submitted to any leaderboard. Both need the user's go-ahead.
+**Status (2026-12-07): run on Modal for RAID (labelled slice), MAGE (test + OOD) and DetectRL.**
+RAID's hidden-label test set was not scored, and nothing was submitted to any leaderboard.
+Results: `research/data/reports/bench_full-L4-2026.12.2-20261207-1954.{md,json}` (full run) and
+`bench_local-2026.12.2-sample20k.{md,json}` (local 20k sanity sample). See section 7.
 
 Code: `research/data/pipeline/bench/`. Tests: `research/data/tests/test_bench.py`.
 
@@ -217,3 +219,34 @@ about 70 % of the cost; leave it out with `--benches raid_slice,mage,detectrl`.
     those texts out of the `independent` view.
 - **Against our own windows:** the leak index needs the SSD; it is the first step of the next
   session.
+
+## 7. Results of the first run (2026-12-07, calibration 2026.12.2)
+
+**Cost and speed (metered by `modal billing report`):** timing test $0.057, a first full
+attempt that failed in prepare $0.001, and the full run $1.176. That is **$1.23 in total**,
+against a $10 cap. The L4 ran at 61.5 windows/s with a 19 s model load. The full run scored
+230,513 windows in 13 shards on 4 L4s, about 16 minutes of wall time.
+
+Scored: RAID slice 99,999 rows (10 partial-train files, so only the domains abstracts, books,
+news and poetry), MAGE 59,981, DetectRL 84,676. Leak index exclusions from the `independent`
+view (texts matching our train, calib or calib_ood windows): DetectRL 147, MAGE 241, RAID 244.
+
+Independent view, fused score:
+
+| Benchmark | AUROC fused / ModernBERT / GPT-2 / TF-IDF | TPR @ bench 1% / 5% | Ours 1 %: TPR / human FPR | Ours 5 %: TPR / human FPR |
+|---|---|---|---|---|
+| DetectRL | 0.913 / 0.933 / 0.723 / 0.704 | 67.7 / 79.1% | 22.5 / 0.2% | 66.9 / 0.9% |
+| MAGE (**not independent**) | 0.914 / 0.944 / 0.633 / 0.591 | 14.4 / 73.3% | 23.0 / 1.8% | 76.6 / 6.0% |
+| RAID slice | 0.964 / 0.979 / 0.753 / 0.750 | 81.8 / 92.0% | 34.7 / 0.3% | 86.5 / 1.5% |
+
+Findings:
+- ModernBERT alone beats the fusion on AUROC and on TPR at both FPRs on all three benchmarks.
+  The two weaker detectors pull the fused score down.
+- Our published thresholds are conservative on these benchmarks. The 1 % point gives 0.2–1.8 %
+  human FPR, but only 23–35 % TPR.
+- Weak spots: back-translation paraphrase (DetectRL AUROC 0.65), GPT-4 paraphrase (MAGE 0.64),
+  RAID paraphrase (attacked-human FPR 4.6 / 15.1 %), human text polished by an LLM (DetectRL
+  human FPR 8–11 / 24–36 %, arguably a labelling question), Claude-instant (0.85), and texts
+  under 100 words (human FPR 3.6–4.4 % at our 1 % point).
+- MAGE `human_para` (human text paraphrased by GPT-4 and labelled AI by MAGE) scores at chance
+  (AUROC 0.50).
