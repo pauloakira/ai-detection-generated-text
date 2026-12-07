@@ -150,19 +150,20 @@ def raid_slice(cache: Path, n: int = 100_000, files: int = 10,
     s = SOURCES["raid_parquet"]
     cols = ["id", "source_id", "model", "decoding", "repetition_penalty", "attack", "domain",
             "generation"]
-    parts = []
-    for fn in s["files"][:files]:
-        t = pq.read_table(_hf(s["repo_id"], fn, s["revision"], cache), columns=cols).to_pandas()
-        parts.append(t)
-    t = pd.concat(parts, ignore_index=True)
-    abstracts = t.domain == "abstracts"
-    keep_abs = t.source_id[abstracts].map(lambda g: _base_split(f"raid:{g}") == "test")
-    t = t[~abstracts | keep_abs.reindex(t.index, fill_value=False)]
     n = sample or n
     rng = np.random.default_rng(SEED)
-    hum = t[t.model == "human"]
+    hum, ai = [], []
+    for fn in s["files"][:files]:   # file by file, so memory stays at one file (~240 MB)
+        t = pq.read_table(_hf(s["repo_id"], fn, s["revision"], cache), columns=cols).to_pandas()
+        abstracts = t.domain == "abstracts"
+        ours = t.source_id[abstracts].map(lambda g: _base_split(f"raid:{g}") != "test")
+        t = t[~ours.reindex(t.index, fill_value=False)]
+        hum.append(t[t.model == "human"])
+        a = t[t.model != "human"]
+        ai.append(a.iloc[rng.permutation(len(a))[: -(-(n - n // 4) // files)]])
+    hum = pd.concat(hum)
     hum = hum.iloc[rng.permutation(len(hum))[: n // 4]]
-    ai = t[t.model != "human"]
+    ai = pd.concat(ai)
     ai = ai.iloc[rng.permutation(len(ai))[: n - len(hum)]]
     d = pd.concat([hum, ai])
     dec = d.decoding.fillna("").astype(str) + np.where(d.repetition_penalty.astype(str) == "yes",
