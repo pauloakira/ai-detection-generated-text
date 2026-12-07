@@ -142,8 +142,8 @@ def raid_slice(cache: Path, n: int = 100_000, files: int = 10,
 
     Our corpus used RAID train's `abstracts` domain only (pipeline.extract.raid), split by
     source_id hash (pipeline.splits). Abstracts rows are kept here only when their source is in
-    our *test* base split; every other domain is unseen. Humans (all their attack variants) are
-    kept up to n // 4, the rest is a uniform sample of AI rows.
+    our *test* base split; every other domain is unseen. Sampling is stratified by domain:
+    about n // 4 humans (half clean, half attacked) and the rest AI rows, equal per domain.
     """
     import pyarrow.parquet as pq
 
@@ -152,19 +152,28 @@ def raid_slice(cache: Path, n: int = 100_000, files: int = 10,
             "generation"]
     n = sample or n
     rng = np.random.default_rng(SEED)
+
+    def take(df: pd.DataFrame, k: int) -> pd.DataFrame:
+        return df.iloc[rng.permutation(len(df))[:k]]
+
+    # stratified by domain (RAID's files are ordered, file 0000 is all abstracts); humans:
+    # half clean, half attacked, so benchmark thresholds rest on enough clean humans
     hum, ai = [], []
     for fn in s["files"][:files]:   # file by file, so memory stays at one file (~240 MB)
         t = pq.read_table(_hf(s["repo_id"], fn, s["revision"], cache), columns=cols).to_pandas()
         abstracts = t.domain == "abstracts"
         ours = t.source_id[abstracts].map(lambda g: _base_split(f"raid:{g}") != "test")
         t = t[~ours.reindex(t.index, fill_value=False)]
-        hum.append(t[t.model == "human"])
+        h = t[t.model == "human"]
+        hum.append(pd.concat([take(g, n // 4) for _, g in h.groupby(["domain", h.attack == "none"])]))
         a = t[t.model != "human"]
-        ai.append(a.iloc[rng.permutation(len(a))[: -(-(n - n // 4) // files)]])
-    hum = pd.concat(hum)
-    hum = hum.iloc[rng.permutation(len(hum))[: n // 4]]
-    ai = pd.concat(ai)
-    ai = ai.iloc[rng.permutation(len(ai))[: n - len(hum)]]
+        ai.append(pd.concat([take(g, n) for _, g in a.groupby("domain")]))
+    hum, ai = pd.concat(hum), pd.concat(ai)
+    doms = sorted(set(hum.domain) | set(ai.domain))
+    n_h = n // 4
+    hum = pd.concat([take(g, max(1, n_h // (2 * len(doms))))
+                     for _, g in hum.groupby(["domain", hum.attack == "none"])])
+    ai = pd.concat([take(g, max(1, (n - len(hum)) // len(doms))) for _, g in ai.groupby("domain")])
     d = pd.concat([hum, ai])
     dec = d.decoding.fillna("").astype(str) + np.where(d.repetition_penalty.astype(str) == "yes",
                                                         "+rep", "")
