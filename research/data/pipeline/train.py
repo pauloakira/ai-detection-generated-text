@@ -148,7 +148,17 @@ def main() -> None:
                          "(moved to split=calib_ood; the other half stays for evaluation)")
     ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft"],
                     help="ModernBERT feature set: published checkpoint or our fine-tune")
+    ap.add_argument("--fusion-detectors", default=",".join(DETECTORS),
+                    help="detectors the fused verdict uses (2026.12.3: modernbert); the others "
+                         "keep their own calibration entries for display, outside the fusion")
+    ap.add_argument("--extra-human", action="store_true",
+                    help="add pipeline.broad_human windows: role 'calib' joins threshold choice "
+                         "as pool 'new_genres', role 'test' is kept for evaluation (split test_x)")
+    ap.add_argument("--no-cascade", action="store_true",
+                    help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
+    fdets = a.fusion_detectors.split(",")
+    assert set(fdets) <= set(DETECTORS) and fdets, fdets
     out = CALIBRATION / a.version
     out.mkdir(parents=True, exist_ok=True)
 
@@ -158,6 +168,7 @@ def main() -> None:
 
     # ---- out-of-fold detector scores for the fusion -------------------------------------
     oof = pd.DataFrame(index=tr.index, columns=DETECTORS, dtype=float)
+    # (all detectors are still fitted: the ones outside the fusion keep display calibrations)
     for k, (i, j) in enumerate(GroupKFold(n_splits=5).split(tr, tr.label, tr.group_id)):
         m = fit_detectors(tr.iloc[i])
         oof.iloc[j] = detector_logits(m, tr.iloc[j]).values
@@ -168,7 +179,7 @@ def main() -> None:
     fusion = LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)
     fz = ~tr.ft_seen.values
     print(f"[train] fusion rows: {fz.sum()} (excluded {(~fz).sum()} fine-tune windows)")
-    fusion.fit(sigmoid(oof[DETECTORS].values[fz].astype(float)), tr.label.values[fz])
+    fusion.fit(sigmoid(oof[fdets].values[fz].astype(float)), tr.label.values[fz])
 
     # ---- final detectors on all training windows ----------------------------------------
     models = fit_detectors(tr)
@@ -176,10 +187,28 @@ def main() -> None:
     for d in DETECTORS:
         scores[f"{d}_prob"] = sigmoid(scores[d])
     scores["fused"] = sigmoid(fusion.decision_function(
-        scores[[f"{d}_prob" for d in DETECTORS]].values))
+        scores[[f"{d}_prob" for d in fdets]].values))
     meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "register", "label",
                  "generator", "attack", "group_id", "split", "n_words"]
     sc = pd.concat([df[meta_cols], scores], axis=1)
+    if a.extra_human:
+        if fdets != ["modernbert"]:
+            raise SystemExit("--extra-human windows carry only ModernBERT scores: needs "
+                             "--fusion-detectors modernbert")
+        from .broad_human import OUT as XH
+        x = pd.read_parquet(XH)
+        xs = pd.DataFrame({"modernbert": models["modernbert"].decision_function(
+            x[MB_FEATURES].values)})
+        xs["modernbert_prob"] = sigmoid(xs.modernbert)
+        xs["fused"] = sigmoid(fusion.decision_function(xs[["modernbert_prob"]].values))
+        xm = pd.DataFrame({"win_id": x.win_id, "doc_id": x.doc_id, "source": x.source,
+                           "domain": x.domain, "academic": False, "register": "other",
+                           "label": 0, "generator": "human", "attack": "none",
+                           "group_id": x.group_id,
+                           "split": np.where(x.role == "calib", "calib_x", "test_x"),
+                           "n_words": x.n_words})
+        sc = pd.concat([sc, pd.concat([xm, xs], axis=1)], ignore_index=True)
+        print(f"[train] extra human windows: {xm.split.value_counts().to_dict()}", flush=True)
     if a.ood_calib:
         # unfamiliar human text for threshold choice: half of the unseen-domain human
         # documents (by group hash) move to calib_ood, so no evaluation set contains them
@@ -193,9 +222,10 @@ def main() -> None:
     # ---- thresholds on human calibration windows ----------------------------------------
     target = sc.register.isin(["academic", "informal"]) & (sc.attack == "none")
     cal_h = sc[((sc.split == "calib") & (sc.label == 0) & target) |
-               ((sc.split == "calib_ood") & (sc.label == 0))].copy()
+               (sc.split.isin(["calib_ood", "calib_x"]) & (sc.label == 0))].copy()
     # threshold pools: each must hold the target FPR; the stricter threshold wins
-    cal_h["pool"] = np.where(cal_h.split == "calib_ood", "unfamiliar", cal_h.register)
+    cal_h["pool"] = np.select([cal_h.split == "calib_ood", cal_h.split == "calib_x"],
+                              ["unfamiliar", "new_genres"], cal_h.register)
     test = sc[(sc.split == "test") & target]
     print(f"[train] calib human windows: {cal_h.pool.value_counts().to_dict()}; "
           f"test windows: {len(test)}", flush=True)
@@ -203,8 +233,9 @@ def main() -> None:
     def ops(col: str) -> list[dict]:
         # the threshold must hold the target FPR in *each* register: take the stricter one
         res = []
+        ch = cal_h.dropna(subset=[col])  # extra windows: ModernBERT / fused scores only
         for t in TARGET_FPRS:
-            per = {r: threshold_at_fpr(g[col].values, t) for r, g in cal_h.groupby("pool")}
+            per = {r: threshold_at_fpr(g[col].values, t) for r, g in ch.groupby("pool")}
             thr = max(per.values())
             m = group_bootstrap(test, (test[col].values >= thr).astype(int))
             res.append({"target_fpr": t, "threshold": thr,
@@ -213,14 +244,16 @@ def main() -> None:
                         "sensitivity_ci95": m["sensitivity_ci95"],
                         "specificity_ci95": m["specificity_ci95"],
                         "n_human_docs": m["n_human_docs"], "n_ai_docs": m["n_ai_docs"],
-                        "calib_fpr": float((cal_h[col].values >= thr).mean()),
+                        "calib_fpr": float((ch[col].values >= thr).mean()),
                         "calib_fpr_by_pool": {r: float((g[col].values >= thr).mean())
-                                                  for r, g in cal_h.groupby("pool")},
-                        "n_calib_human": int(len(cal_h))})
+                                                  for r, g in ch.groupby("pool")},
+                        "n_calib_human": int(len(ch))})
         return res
 
     fused_ops = ops("fused")
-    det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}  # thresholds on P(AI)
+    # thresholds on P(AI); extra windows have no GPT-2 / TF-IDF score, so those detectors'
+    # display thresholds use the pools they were scored on
+    det_ops = {d: ops(f"{d}_prob") for d in DETECTORS}
 
     # ---- fused operating points per window-length band (additive contract field) -------
     def band_ops() -> list[dict]:
@@ -325,13 +358,16 @@ def main() -> None:
             },
         },
         "fusion": {
-            "detectors": DETECTORS,
+            "detectors": fdets,
             "coef": fusion.coef_[0].tolist(), "intercept": float(fusion.intercept_[0]),
             "output": "P(AI) = sigmoid(intercept + sum(coef[i] * P_i(AI)))",
             "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train split"
                          + ("" if a.mb == "modernbert" else
                             ", excluding the windows the fine-tuned ModernBERT was trained on"),
         },
+        **({} if fdets == DETECTORS else {"detectors_outside_fusion": {
+            d: "calibrated for display only; not part of the verdict"
+            for d in DETECTORS if d not in fdets}}),
         "operating_points": fused_ops,
         "operating_points_measured_on": "split=test, academic + informal registers, no attack "
                                         "(windows); each threshold is the stricter of the ones "
@@ -339,11 +375,15 @@ def main() -> None:
                                         "windows and on calib human informal windows"
                                         + (" and on held-aside unseen-domain human windows "
                                            "(split=calib_ood, pool 'unfamiliar')"
-                                           if a.ood_calib else ""),
+                                           if a.ood_calib else "")
+                                        + ("; and on extra unseen-genre human windows "
+                                           "(pipeline.broad_human, DetectRL-X news, novel, "
+                                           "SEO, webtext, wiki; split=calib_x, pool "
+                                           "'new_genres')" if a.extra_human else ""),
         # Not "cascade": the backend compares cascade.low/high with its *heuristic* cheap score,
         # which would skip the expensive detectors on a meaningless number. Absent = run them
         # everywhere (fail-safe) until the backend's cheap score is P_tfidf.
-        "cascade_tfidf": cascade,
+        **({} if a.no_cascade else {"cascade_tfidf": cascade}),
         # Additive: fused thresholds per window length = max(global threshold, the
         # stricter-of-registers threshold on calib humans of that band). A reader that ignores
         # this field uses "operating_points" for every window, as before.

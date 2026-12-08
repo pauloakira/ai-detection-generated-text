@@ -250,3 +250,40 @@ Findings:
   under 100 words (human FPR 3.6–4.4 % at our 1 % point).
 - MAGE `human_para` (human text paraphrased by GPT-4 and labelled AI by MAGE) scores at chance
   (AUROC 0.50).
+
+## 8. Re-score with calibration 2026.12.3 (ModernBERT-only verdict, published 2026-12-08)
+
+**How:** ModernBERT's raw logit and the heuristic score were computed once per benchmark window
+(`pipeline.bench.logits` on the Mac for DetectRL; `pipeline.bench.modal_logits` on Modal for
+MAGE and RAID: 181,443 windows on 4 L4s, **$0.40 metered**). Any calibration can then be
+applied offline with `pipeline.bench.rescore`, which costs nothing. The ModernBERT-alone AUROCs
+match the 2026.12.2 run exactly (0.933 / 0.944 / 0.979), so the re-score reproduces the earlier
+scores. The leak index now also counts the new threshold windows (`calib_x`). That excludes 5,
+5 and 14 more texts than before.
+
+Full tables: `research/data/reports/bench_offline-2026.12.3.md`. Old against new:
+`reports/bench_compare_2026.12.2_vs_2026.12.3.md`. Threshold rules:
+`reports/bench_threshold_options_2026.12.3.md`.
+
+| Benchmark (independent) | AUROC fused | Ours 1 %: TPR, human FPR | Ours 5 %: TPR, human FPR |
+|---|---|---|---|
+| DetectRL | 0.913 → 0.933 | 22.5 → 26.2 %, 0.2 → 0.0 % | 66.9 → 52.4 %, 0.9 → 0.1 % |
+| MAGE (**not independent**) | 0.914 → 0.944 | 23.0 → 30.7 %, 1.8 → 0.1 % | 76.6 → 61.1 %, 6.0 → 1.0 % |
+| RAID slice | 0.964 → 0.979 | 34.7 → 46.2 %, 0.3 → 0.0 % | 86.5 → 77.4 %, 1.5 → 0.4 % |
+
+Better: AUROC on all three, TPR at the 1 % point, and human FPR everywhere. Polished human text
+in DetectRL falls from 8.0 / 23.4 % to 4.4 / 11.3 %; RAID paraphrased humans from 4.6 / 15.1 %
+to 0.2 / 4.7 %; short MAGE humans from 3.6 / 11.3 % to 0.1 / 1.7 %.
+
+Worse:
+- TPR at the 5 % point drops by 9–16 points.
+- On the weak spots, TPR is lower at both points:
+  - back-translation 4.8 / 13.3 % → 1.3 / 6.1 %
+  - Claude-instant 16.8 / 42.6 % → 8.1 / 26.7 %
+  - texts of 0–100 words (DetectRL) 33.4 / 68.9 % → 22.0 / 47.5 %
+- DetectRL's "paraphrase attacks, human" subset gets a higher human FPR at the 1 % point:
+  10.8 → 13.6 %.
+
+The cause is the thresholds, not the model. They now have to hold on human SEO and webtext text,
+which ModernBERT scores high. The benchmark humans are far easier than that, so on them the
+new thresholds give almost no false positives.

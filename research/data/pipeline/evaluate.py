@@ -60,6 +60,8 @@ def thresholds(cal: dict) -> dict[str, dict[float, float]]:
 
 def metrics(df: pd.DataFrame, model: str, th: dict) -> dict:
     y, s = df.label.values, score(df, model)
+    ok = ~np.isnan(s)   # extra human windows (test_x) carry ModernBERT / fused scores only
+    y, s, df = y[ok], s[ok], df[ok]
     r = {"n_human": int((y == 0).sum()), "n_ai": int((y == 1).sum())}
     if len(df) == 0:
         return r | {"auroc": None, "ece": None}
@@ -95,6 +97,9 @@ def main() -> None:
         "unseen_gen_full": pd.concat([sc[(sc.split == "unseen_gen") & sc.academic],
                                       ind_h]).query("n_words == 400"),
         "adversarial": pd.concat([sc[sc.split == "adversarial"], ind_h]),
+        # 2026.12.3: held-out half of the extra DetectRL-X human windows (pipeline.broad_human;
+        # news, novel, SEO, webtext, wiki); human only, so FPR only
+        "new_genres_heldout": sc[sc.split == "test_x"],
     }
     # registers and lengths (2026.12.0): informal text, held-out generator, short windows
     inf = sc[(sc.split == "test") & (sc.register == "informal") & clean]
@@ -143,9 +148,10 @@ def main() -> None:
             for m in MODELS for t in th[m]}}
 
     # human false-positive rate per domain (academic + others), test-side splits only
-    hum = sc[(sc.label == 0) & sc.split.isin(["test", "unseen_domain"]) & clean]
+    hum = sc[(sc.label == 0) & sc.split.isin(["test", "unseen_domain", "test_x"]) & clean]
     for dom, g in hum.groupby("domain"):
-        b = {f"{m}_fpr@{t:g}": float((score(g, m) >= th[m][t]).mean())
+        b = {f"{m}_fpr@{t:g}": (float((score(g, m) >= th[m][t])[~np.isnan(score(g, m))].mean())
+                                if (~np.isnan(score(g, m))).any() else None)
              for m in ("classical_tfidf", "fused") for t in th[m]}
         bs = group_bootstrap(g, (score(g, "fused") >= th["fused"][0.05]).astype(int), n=500)
         res["human_fpr_by_domain"][dom] = {
@@ -175,10 +181,10 @@ def main() -> None:
             res["disagreement"][f"{exp}_flag_corr_{nm}"] = float(np.corrcoef(fc, fe)[0, 1])
 
     # cascade: cheap decides outside its band, fused decides inside
-    c = cal["cascade_tfidf"]
-    lo, hi = c["low"], c["high"]
-    for nm, dd in (("in_domain", ind), ("unseen_gen", sets["unseen_gen"]),
-                   ("adversarial", sets["adversarial"])):
+    c = cal.get("cascade_tfidf")   # 2026.12.3 has no cascade (ModernBERT runs everywhere)
+    lo, hi = (c["low"], c["high"]) if c else (0.0, 0.0)
+    for nm, dd in ((("in_domain", ind), ("unseen_gen", sets["unseen_gen"]),
+                    ("adversarial", sets["adversarial"])) if c else ()):
         s = dd["classical_tfidf_prob"].values
         band = (s >= lo) & (s < hi)
         for t in th["fused"]:
