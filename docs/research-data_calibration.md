@@ -30,6 +30,13 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > above 2026.12.0. The thesis, scored as a pure test, is at 6.7 % (target 5 % or fewer). The
 > notes are still 0 of 6, and short-window recall at an honest 1 % FPR is no better than in 2026.12.0.
 > 2026.12.0 stays published as the fallback; 2026.12.1 stays in staging and is not to be published.
+>
+> **Calibration `2026.12.3` (2026-12-09, staging only, §9).** The verdict comes from the
+> fine-tuned ModernBERT alone (same weights, sha256 `82ccbfc2…`); GPT-2 and TF-IDF are out of
+> the fusion. Thresholds must also hold on 6,726 extra human windows in five genres no benchmark
+> uses (DetectRL-X news, novel, SEO, webtext, wiki). That makes them **stricter**, not looser:
+> human SEO and webtext text scores high on ModernBERT. AUROC improves on every held-out set; TPR
+> at the operating points falls on our own test sets. Not published; publishing is the user's call.
 
 ---
 
@@ -491,3 +498,62 @@ at the 5 % one (2026.12.0: 2.8 % and 19.3 %).
 **App check:** the Software Engineer's loader (PR #1, `6abd6d0`) parses 2026.12.2 as
 calibrated, reports no missing detectors, and resolves the sha256-verified weights under
 `MODELS_DIR`. It does not read `operating_points_by_length` (global thresholds only).
+
+## 9. ModernBERT-only verdict (`2026.12.3`, staging only)
+
+Asked for after the public benchmarks (docs/research-benchmarks.md §7) showed ModernBERT alone
+beating the three-detector fusion. Staged at `<SSD>/datasets/staging_calibration/2026.12.3/`.
+
+```bash
+python -m pipeline.broad_human     # extra human windows (ModernBERT scores were computed on the Mac)
+python -m pipeline.train --version 2026.12.3 --mb modernbert_ft --ood-calib \
+    --fusion-detectors modernbert --extra-human --no-cascade
+python -m pipeline.evaluate --version 2026.12.3
+```
+
+**What changed.**
+- The fusion is `{"detectors": ["modernbert"], "coef": [8.806], "intercept": -4.410}`. That is
+  a monotone map of ModernBERT's probability. GPT-2 and TF-IDF keep their own calibrations
+  (`detectors_outside_fusion`) so the app can still show them, but they no longer move the verdict.
+- No TF-IDF cascade: a cheap screen would skip ModernBERT, the only detector that matters now.
+- One-input map against ModernBERT + `heuristic_baseline`: on our held-out splits ModernBERT
+  alone is as good or better (AUROC test 0.9965 vs 0.9949; unseen domain 0.9726 vs 0.9691;
+  unseen generator 0.9963 vs 0.9955; adversarial 0.9088 vs 0.9084), so the heuristic is not used.
+- **Broader human text for thresholds:** `pipeline.broad_human` takes DetectRL-X human documents
+  that were never windowed (the build caps them at 300 per genre). They are split by the same
+  group hash as calib_ood: 6,726 windows join threshold choice (pool `new_genres`), and 6,568
+  are held out (split `test_x`). No benchmark uses these genres; the benchmark texts played no
+  part in choosing thresholds.
+
+**Thresholds** (stricter of four pools: academic, informal, unfamiliar, new genres): 1 % →
+0.9872, 5 % → 0.9841, on the fused scale. The fused score tops out at 0.9878, so the
+thresholds sit close together; at the logit level they are far apart.
+
+**Held-out results** (`reports/eval_2026.12.3.md`; TPR / FPR at the 1 % and 5 % points, windows):
+
+| Set | 2026.12.2 (fused) | 2026.12.3 (ModernBERT only) |
+|---|---|---|
+| In-domain academic | AUROC 0.9965; 89.3 / 0.6 %, 96.9 / 1.7 % | AUROC 0.9976; 72.5 / 0.0 %, 90.2 / 0.2 % |
+| Unseen domain | AUROC 0.9553; 43.0 / 1.2 %, 85.1 / 4.7 % | AUROC 0.9735; 46.2 / 0.4 %, 75.7 / 1.9 % |
+| Unseen generator | AUROC 0.9949; 78.0 / 0.5 %, 96.4 / 1.9 % | AUROC 0.9969; 70.2 / 0.0 %, 90.9 / 0.4 % |
+| Adversarial | AUROC 0.9161; 66.8 / 0.9 %, 78.7 / 2.9 % | AUROC 0.9434; 51.8 / 0.0 %, 69.3 / 0.3 % |
+| Informal | AUROC 0.9690; 27.1 / 0.2 %, 86.4 / 3.2 % | AUROC 0.9835; 43.3 / 0.0 %, 75.9 / 0.6 % |
+| New genres, held out (human only) | unmeasured | FPR 0.8 % / 4.8 % (webtext 2.0 / 17.7 %, SEO 3.1 / 9.4 %) |
+
+Held-out new-genre humans under looser rules: the 2026.12.2 rule (no new-genre pool) gives
+2.7 % / 11.6 % (webtext 9.8 / 38.6 %), and pooling all calibration humans gives 1.8 % / 8.8 %
+(`reports/bench_threshold_options_2026.12.3.md`). The thesis and the notes were not used or
+scored for this version.
+
+**App check** (backend on `main` at `f20b3ae`, with no backend edits):
+- The loader parses 2026.12.3 as calibrated: fusion over `modernbert` only, no cascade, and no
+  missing detectors.
+- End to end (registry, ModernBERT on MPS, GPT-2 deliberately unavailable), the window score
+  equals σ(b + c·p_ModernBERT), and the bands follow the new thresholds.
+- 109 of 110 backend tests pass. `test_models_status_reports_tier_and_calibration` expects
+  "uncalibrated", and it fails the same way with 2026.12.2 whenever any calibration is present.
+- Things the app may want to change (not required):
+  - GPT-2 and TF-IDF still load, run and appear as signals. They feed the confidence wording
+    ("detectors disagree").
+  - AI windows always get "low" confidence, because the fused maximum (0.9878) is within 0.12
+    of the flag threshold. The same was true with 2026.12.2 (0.996 against 0.967).
