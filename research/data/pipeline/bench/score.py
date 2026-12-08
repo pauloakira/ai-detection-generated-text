@@ -110,7 +110,8 @@ class ModelFeatures:
     """GPT-2 features + ModernBERT logit for a list of window texts (the cached-pipeline maths:
     pipeline.features.gpt2_batch_features and the logit difference)."""
 
-    def __init__(self, cal: Calibration, models_root: Path | None, device: str | None = None):
+    def __init__(self, cal: Calibration, models_root: Path | None, device: str | None = None,
+                 gpt2: bool = True):
         import torch
         from transformers import (AutoModelForCausalLM, AutoModelForSequenceClassification,
                                   AutoTokenizer)
@@ -118,12 +119,13 @@ class ModelFeatures:
         dev, dtype = _device()
         if device:
             dev, dtype = device, (torch.float32 if device == "cpu" else torch.float16)
-        self.dev, self.torch = dev, torch
-        g = cal.raw["detectors"]["lm_features_gpt2"]
-        grev = g.get("revision") or None
-        self.gtok = AutoTokenizer.from_pretrained(g.get("model", GPT2), revision=grev)
-        self.gpt2 = AutoModelForCausalLM.from_pretrained(g.get("model", GPT2), revision=grev,
-                                                         dtype=dtype).to(dev).eval()
+        self.dev, self.torch, self.gpt2 = dev, torch, None
+        if gpt2:   # gpt2=False: ModernBERT logit only (GPT-2 columns stay NaN)
+            g = cal.raw["detectors"]["lm_features_gpt2"]
+            grev = g.get("revision") or None
+            self.gtok = AutoTokenizer.from_pretrained(g.get("model", GPT2), revision=grev)
+            self.gpt2 = AutoModelForCausalLM.from_pretrained(g.get("model", GPT2), revision=grev,
+                                                             dtype=dtype).to(dev).eval()
         m = cal.raw["detectors"]["modernbert"]
         if m.get("model_sha256"):
             if models_root is None:
@@ -152,10 +154,10 @@ class ModelFeatures:
         n = len(texts)
         out = {k: np.full(n, np.nan) for k in
                ("log_ppl", "log_rank", "entropy", "fastdetect_crit", "n_tokens", "ll_std", "logit")}
-        enc = [self.gtok(t).input_ids[:MAX_TOKENS] for t in texts]
+        enc = [self.gtok(t).input_ids[:MAX_TOKENS] for t in texts] if self.gpt2 else []
         lens = np.array([len(e) for e in enc])
-        pad = self.gtok.eos_token_id
-        for b in _batches(lens, gpt2_tokens):
+        pad = self.gtok.eos_token_id if self.gpt2 else 0
+        for b in (_batches(lens, gpt2_tokens) if self.gpt2 else []):
             L = int(lens[b].max())
             ids = torch.full((len(b), L), pad, dtype=torch.long)
             mask = torch.zeros((len(b), L), dtype=torch.long)

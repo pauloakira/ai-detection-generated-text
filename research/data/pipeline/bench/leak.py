@@ -6,12 +6,14 @@ The index holds hashes only, no text: for every window in our windows.parquet (a
     exact  first 8 bytes of sha1(lower-cased normalised window text)
     sig    MinHash signature (NPERM 32-bit values) of its word 5-gram shingles
     split  our split for that window; unseen-domain human windows that calibration 2026.12.2
-           used for thresholds (pipeline.train.ood_role) are marked calib_ood
+           used for thresholds (pipeline.train.ood_role) are marked calib_ood; the extra
+           DetectRL-X human windows of pipeline.broad_human (if built) are added as calib_x
+           (chose 2026.12.3's thresholds) or test_x (held out)
 A benchmark text is cut into the same windows as for scoring. A window is an exact match if
 its hash is in the index, a near duplicate if an LSH bucket (BANDS x ROWS) gives a candidate
 whose signatures agree on >= NEAR_JACCARD of the positions (estimated Jaccard similarity of
 the shingle sets). Each text reports the most serious split it matched:
-train > calib > calib_ood > anything else (in our evaluation only, which is not leakage).
+train > calib > calib_ood > calib_x > anything else (in our evaluation only, which is not leakage).
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ _P = np.uint64((1 << 61) - 1)
 _rng = np.random.default_rng(20261207)
 _A = _rng.integers(1, 1 << 32, NPERM, dtype=np.uint64)   # a, x < 2^32: a*x fits in uint64
 _B = _rng.integers(0, 1 << 32, NPERM, dtype=np.uint64)
-SEVERITY = ["train", "calib", "calib_ood"]  # anything else: our evaluation splits
+SEVERITY = ["train", "calib", "calib_ood", "calib_x"]  # anything else: our evaluation splits
 
 
 def exact_hash(window_text: str) -> np.uint64:
@@ -120,6 +122,12 @@ def build(out: Path) -> Path:
     ood = (w.split == "unseen_domain") & (w.label == 0)
     split[ood.values] = np.where(w.group_id[ood].map(ood_role) == "calib", "calib_ood",
                                  "unseen_domain")
+    # extra human windows (pipeline.broad_human): role calib chose 2026.12.3's thresholds
+    from ..broad_human import OUT as XH
+    if XH.exists():
+        x = pd.read_parquet(XH, columns=["text", "role"])
+        w = pd.concat([w[["text"]], x[["text"]]], ignore_index=True)
+        split = np.concatenate([split, np.where(x.role == "calib", "calib_x", "test_x")])
     # windows.parquet holds normalised window text already; normalise() is idempotent
     texts = [normalise(t) for t in w.text]
     exact = np.array([exact_hash(t) for t in texts], dtype=np.uint64)

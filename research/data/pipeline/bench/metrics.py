@@ -15,7 +15,7 @@ length band (words in the normalised text), subset. AI rows in a group are compa
 clean humans of the benchmark, except domain and length-band groups, which use the clean
 humans of the same domain / band when there are at least MIN_HUMANS of them.
 Leakage: every number is computed twice, on all texts and on texts with no exact or near
-duplicate in our train / calib / calib_ood windows (`independent`); the report leads with
+duplicate in our train / calib / calib_ood / calib_x windows (`independent`); the report leads with
 `independent`.
 """
 from __future__ import annotations
@@ -27,11 +27,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-SCORES = ("fused", "p_lm_features_gpt2", "p_modernbert", "p_classical_tfidf")
+SCORES = ("fused", "p_lm_features_gpt2", "p_modernbert", "p_classical_tfidf", "p_heuristic_baseline")
 FPRS = (0.01, 0.05)
 LENGTH_BANDS = [(0, 100), (101, 200), (201, 300), (301, 400), (401, 10**9)]
 MIN_HUMANS = 50
-LEAK_SPLITS = ("train", "calib", "calib_ood")
+LEAK_SPLITS = ("train", "calib", "calib_ood", "calib_x")
 
 
 def threshold_at_fpr(human: np.ndarray, fpr: float) -> float:
@@ -97,7 +97,7 @@ def _group_rows(d: pd.DataFrame, key: str, hum_all: pd.DataFrame, bench_thr: dic
         comp = hum_g if key in ("domain", "length_band") and len(hum_g) >= MIN_HUMANS else hum_all
         r = {key: g if g != "" else "(unknown)", "n_ai": int(len(ai)),
              "n_human": int((sub.label == 0).sum()), "human_comparator": int(len(comp))}
-        for col in SCORES:
+        for col in _present(d):
             y = np.r_[np.ones(len(ai)), np.zeros(len(comp))]
             r[f"auroc_{col}"] = auroc(y, np.r_[ai[col].values, comp[col].values]) if len(ai) else None
         for f in FPRS:
@@ -122,7 +122,7 @@ def summarise(d: pd.DataFrame, ours: dict[float, float]) -> dict:
         out["note"] = "needs both clean human and AI texts"
         return out
     bench_thr = {}
-    for col in SCORES:
+    for col in _present(d):
         r = {"auroc": auroc(d.label.values, d[col].values),
              "auroc_clean": auroc(np.r_[np.ones(len(ai)), np.zeros(len(hum))],
                                   np.r_[ai[col].values, hum[col].values]),
@@ -147,6 +147,11 @@ def summarise(d: pd.DataFrame, ours: dict[float, float]) -> dict:
     out["by"] = {k: _group_rows(d, k, hum, bench_thr, ours)
                  for k in ("generator", "domain", "attack", "length_band", "subset")}
     return out
+
+
+def _present(d: pd.DataFrame) -> list[str]:
+    """Score columns this run has (a ModernBERT-only re-score has no GPT-2 / TF-IDF scores)."""
+    return [c for c in SCORES if c in d and d[c].notna().any()]
 
 
 def _f1(y: np.ndarray, flag: np.ndarray) -> float:
@@ -246,8 +251,8 @@ def markdown(res: dict, meta: dict) -> str:
                 L.append("|---|---|---|---|---|---|---|")
                 for x in rows:
                     L.append(f"| {x[key]} | {x['n_ai']} / {x['n_human']} | {_a(x['auroc_fused'])} | "
-                             f"{_a(x['auroc_p_lm_features_gpt2'])} / {_a(x['auroc_p_modernbert'])} / "
-                             f"{_a(x['auroc_p_classical_tfidf'])} | {_p(x['tpr_bench@0.01'])} / "
+                             f"{_a(x.get('auroc_p_lm_features_gpt2'))} / {_a(x.get('auroc_p_modernbert'))} / "
+                             f"{_a(x.get('auroc_p_classical_tfidf'))} | {_p(x['tpr_bench@0.01'])} / "
                              f"{_p(x['tpr_bench@0.05'])} | {_p(x['tpr_ours@0.01'])} / "
                              f"{_p(x['tpr_ours@0.05'])} | {_p(x['fpr_ours@0.01'])} / "
                              f"{_p(x['fpr_ours@0.05'])} |")
