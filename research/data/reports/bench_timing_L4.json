@@ -1,0 +1,25 @@
+{
+  "gpu": "L4",
+  "windows_per_s": 61.47350810623317,
+  "load_s": 18.780213117599487,
+  "windows": 6438,
+  "seconds": 104.7,
+  "by_bench": {
+    "raid_slice": {
+      "windows": 2066,
+      "seconds": 35.1,
+      "windows_per_s": 58.9
+    },
+    "mage": {
+      "windows": 2464,
+      "seconds": 38.6,
+      "windows_per_s": 63.9
+    },
+    "detectrl": {
+      "windows": 1908,
+      "seconds": 31.1,
+      "windows_per_s": 61.4
+    }
+  },
+  "measured": "2026-12-07T22:51:13+00:00"
+}

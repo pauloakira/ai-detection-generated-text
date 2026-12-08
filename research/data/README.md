@@ -65,6 +65,21 @@ loads local weights (docs §8.5).
 Steps 5–7 never re-run a language model once the feature parquet exists; re-training or
 re-calibrating takes a few minutes.
 
+## Public benchmarks (RAID, MAGE, DetectRL)
+
+Scores a published calibration on public benchmarks, locally on a small sample or on Modal GPUs
+with a required spend cap. Details, dataset pins, leakage controls and the cost projection are in
+`docs/research-benchmarks.md`; nothing is submitted to any leaderboard.
+
+```bash
+python -m pipeline.bench.leak build                         # hash index of our windows (SSD)
+python -m pipeline.bench.run local --calibration 2026.12.2 --sample 20000      # Mac, no Modal
+.venv/bin/modal run -m pipeline.bench.modal_app --mode timing --sample 2000 --max-usd 1
+.venv/bin/modal run -m pipeline.bench.modal_app --mode full --gpus 4 --max-usd 10
+python -m pipeline.bench.run raid-predictions --run-dir <dir>   # leaderboard file, not submitted
+python -m unittest tests.test_bench                              # unit tests (no downloads)
+```
+
 ## Layout
 
 | Path | What |
@@ -88,6 +103,8 @@ re-calibrating takes a few minutes.
 | `pipeline/evaluate.py` | All reported metrics |
 | `pipeline/validate.py` | Contract loader/validator (`--rescore N` re-derives scores from JSON + joblib) |
 | `pipeline/manifest.py` | `manifests/provenance.json` |
+| `pipeline/bench/` | Public benchmarks: loaders (`data`), app-identical scoring (`score`), duplicate check (`leak`), metrics, spend guard (`budget`), local CLI (`run`), Modal launcher (`modal_app`) |
+| `tests/test_bench.py` | Unit tests for `pipeline/bench` with tiny fixtures |
 | `manifests/` | Provenance, download records, window counts (committed) |
 | `reports/` | Evaluation JSON/Markdown (committed); logs (ignored) |
 
