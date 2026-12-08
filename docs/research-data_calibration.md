@@ -31,12 +31,12 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > notes are still 0 of 6, and short-window recall at an honest 1 % FPR is no better than in 2026.12.0.
 > 2026.12.0 stays published as the fallback; 2026.12.1 stays in staging and is not to be published.
 >
-> **Calibration `2026.12.3` (2026-12-09, staging only, §9).** The verdict comes from the
+> **Calibration `2026.12.3` (2026-12-08, published to `<SSD>/calibration/2026.12.3/` on the user's approval, §9).** The verdict comes from the
 > fine-tuned ModernBERT alone (same weights, sha256 `82ccbfc2…`); GPT-2 and TF-IDF are out of
 > the fusion. Thresholds must also hold on 6,726 extra human windows in five genres no benchmark
 > uses (DetectRL-X news, novel, SEO, webtext, wiki). That makes them **stricter**, not looser:
 > human SEO and webtext text scores high on ModernBERT. AUROC improves on every held-out set; TPR
-> at the operating points falls on our own test sets. Not published; publishing is the user's call.
+> at the operating points falls on our own test sets. 2026.12.0 and 2026.12.2 stay published as fallbacks.
 
 ---
 
@@ -499,10 +499,11 @@ at the 5 % one (2026.12.0: 2.8 % and 19.3 %).
 calibrated, reports no missing detectors, and resolves the sha256-verified weights under
 `MODELS_DIR`. It does not read `operating_points_by_length` (global thresholds only).
 
-## 9. ModernBERT-only verdict (`2026.12.3`, staging only)
+## 9. ModernBERT-only verdict (`2026.12.3`, published)
 
 Asked for after the public benchmarks (docs/research-benchmarks.md §7) showed ModernBERT alone
-beating the three-detector fusion. Staged at `<SSD>/datasets/staging_calibration/2026.12.3/`.
+beating the three-detector fusion. Built in `<SSD>/datasets/staging_calibration/2026.12.3/` and
+published to `<SSD>/calibration/2026.12.3/` (§9.1).
 
 ```bash
 python -m pipeline.broad_human     # extra human windows (ModernBERT scores were computed on the Mac)
@@ -557,3 +558,20 @@ scored for this version.
     ("detectors disagree").
   - AI windows always get "low" confidence, because the fused maximum (0.9878) is within 0.12
     of the flag threshold. The same was true with 2026.12.2 (0.996 against 0.967).
+
+### 9.1 Publication (2026-12-08)
+
+The user approved publishing the strict thresholds above ("Publish it"), not either looser rule.
+`calibration.json` and `classical_tfidf.joblib` were copied unchanged from staging to
+`<SSD>/calibration/2026.12.3/`; `scores.parquet` stays in staging. 2026.12.0 and 2026.12.2 are
+left in place as fallbacks. Checks after copying:
+
+| Check | Result |
+|---|---|
+| `calibration.json` sha256, staged vs published | identical, `3a5695bc…2121` |
+| `classical_tfidf.joblib` sha256, staged vs published | identical, `ec40312d…c8` |
+| `created` newer than 2026.12.2 | 2026-12-08T04:45:49Z > 2026-12-05T19:56:37Z |
+| `model_sha256` vs `models/modernbert-ft-20261205/model.safetensors` | match, `82ccbfc2…9b26` |
+| Backend loader on `main` (`f20b3ae`), no `CALIBRATION_VERSION` set | sees 2026.12.0, 2026.12.2, 2026.12.3; selects **2026.12.3**, calibrated, fusion `modernbert`, thresholds 0.9872 / 0.9841, no missing detectors |
+
+To roll back, set `CALIBRATION_VERSION=2026.12.2` (or move the 2026.12.3 folder out).

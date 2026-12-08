@@ -251,7 +251,7 @@ Findings:
 - MAGE `human_para` (human text paraphrased by GPT-4 and labelled AI by MAGE) scores at chance
   (AUROC 0.50).
 
-## 8. Re-score with calibration 2026.12.3 (ModernBERT-only verdict, staging)
+## 8. Re-score with calibration 2026.12.3 (ModernBERT-only verdict, published 2026-12-08)
 
 **How:** ModernBERT's raw logit and the heuristic score were computed once per benchmark window
 (`pipeline.bench.logits` on the Mac for DetectRL; `pipeline.bench.modal_logits` on Modal for
