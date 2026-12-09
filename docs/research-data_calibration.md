@@ -37,6 +37,14 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > uses (DetectRL-X news, novel, SEO, webtext, wiki). That makes them **stricter**, not looser:
 > human SEO and webtext text scores high on ModernBERT. AUROC improves on every held-out set; TPR
 > at the operating points falls on our own test sets. 2026.12.0 and 2026.12.2 stay published as fallbacks.
+>
+> **Calibration `2026.12.4` (2026-12-09, staging only, §10).** Scope narrowed to academic text
+> (papers, theses, articles) at the user's request. Same ModernBERT weights and the same
+> ModernBERT-only fusion as 2026.12.3; only the thresholds change. They are tuned on academic
+> human text alone, one pool per academic source (the stricter wins): 1 % → 0.9855, 5 % → 0.9566.
+> On academic text TPR rises at both points and human FPR holds the promise except on short
+> passages and polished or paraphrased human text (§10.3); on
+> webtext and SEO it does not hold (§10.4). Not published; publishing is the user's call.
 
 ---
 
@@ -575,3 +583,165 @@ left in place as fallbacks. Checks after copying:
 | Backend loader on `main` (`f20b3ae`), no `CALIBRATION_VERSION` set | sees 2026.12.0, 2026.12.2, 2026.12.3; selects **2026.12.3**, calibrated, fusion `modernbert`, thresholds 0.9872 / 0.9841, no missing detectors |
 
 To roll back, set `CALIBRATION_VERSION=2026.12.2` (or move the 2026.12.3 folder out).
+
+## 10. Academic scope (`2026.12.4`, staging only)
+
+The user narrowed the tool to academic text: "I am not much worried about identifying texts
+that are not academic. I think we should focus on academic ones (papers, thesis, articles,
+etc.)". 2026.12.4 keeps 2026.12.3's weights and fusion map (checked identical: coef 8.806,
+intercept −4.410) and re-chooses the thresholds on academic human text only. No model was run,
+nothing was generated, and there was no Modal or Poe spend.
+
+```bash
+python -m pipeline.train --version 2026.12.4 --mb modernbert_ft --ood-calib \
+    --fusion-detectors modernbert --extra-human --no-cascade --threshold-scope academic
+python -m pipeline.bench.academic --old 2026.12.3 --new 2026.12.4   # saved scores only
+```
+
+### 10.1 Thresholds
+
+- **Pools:** calib academic human windows, one pool per source: RAID abstracts (472), MAGE
+  SciGen (1,018), pes2o papers (3,224) and theses.fr abstracts (816). The held-aside
+  unseen-domain academic humans form the `unfamiliar` pool (pes2o fields, 1,360). Webtext, SEO,
+  news, novel, wiki and informal text play no part. Benchmark texts play no part.
+- **Result:** 1 % → **0.9855**, 5 % → **0.9566** (2026.12.3: 0.9872 / 0.9841). RAID abstracts
+  set the 5 % cut and MAGE SciGen sets the 1 % cut. pes2o and theses humans score far lower.
+- **Rejected first try:** pooling all academic humans into one pool gave 0.9641 / 0.0775. That
+  held 1 % / 5 % on the pooled test set, but pes2o dominated the pool, and abstract-style text
+  broke the promise. Held-out RAID abstract humans got 4.0 % / 18.5 % FPR, and the benchmark's
+  RAID abstracts got 4.1 % / 18.4 %. Per-source pools fix this.
+- **Held-out check (academic humans, never used for thresholds):**
+  - all held-out academic humans: 0.1 % / 0.9 %
+  - RAID abstracts: 0.6 % / 4.8 %
+  - MAGE SciGen: 0.4 % / 3.1 %
+  - pes2o: 0.0 % / 0.1 %
+  - theses.fr: 0.0 % / 0.2 %
+
+### 10.2 Academic subsets, old → new
+
+From `reports/academic_2026.12.3_vs_2026.12.4.md`. Benchmarks use the independent view, per
+text. AUROC is unchanged, because the score is the same.
+
+| Set | AUROC | TPR @1 % | human FPR @1 % | TPR @5 % | human FPR @5 % |
+|---|---|---|---|---|---|
+| RAID abstracts (517 h / 20,694 AI) | 0.985 | 68.6 → 84.6 % | 0.0 → 0.6 % | 87.2 → 92.7 % | 1.0 → 4.8 % |
+| DetectRL arXiv (7,522 h / 6,532 AI) | 0.953 | 40.0 → 61.8 % | 0.0 → 0.0 % | 66.6 → 77.4 % | 0.0 → 0.7 % |
+| MAGE SciGen (not independent) | 0.992 | 52.6 → 79.0 % | 0.0 → 0.5 % | 84.3 → 94.4 % | 1.0 → 4.0 % |
+| MAGE PubMedQA, GPT-4 OOD (200 h) | 0.771 | 16.3 → 31.8 % | 0.0 → 0.0 % | 34.0 → 43.5 % | 1.0 → 6.0 % |
+| Ours: in-domain academic test (windows) | 0.998 | 72.5 → 87.8 % | 0.0 → 0.1 % | 90.2 → 95.3 % | 0.2 → 0.9 % |
+| Ours: unseen academic domain | 1.000 | 75.0 → 90.8 % | 0.0 → 0.0 % | 93.0 → 96.4 % | 0.0 → 0.1 % |
+| Ours: unseen generator (academic) | 0.998 | 75.3 → 91.1 % | 0.0 → 0.1 % | 93.0 → 96.2 % | 0.2 → 0.9 % |
+| Ours: adversarial academic | 0.983 | 60.3 → 76.6 % | 0.0 → 0.1 % | 79.1 → 85.5 % | 0.2 → 0.9 % |
+
+DetectRL AI rows carry no genre label. `pipeline.bench.detectrl_domain` recovers it from the
+files' block layout and spot-checked it against the text. 9,413 rows stay unknown, mostly the
+shuffled Varying_Length AI rows, and are left out of the arXiv subset.
+
+### 10.3 Academic weak spots
+
+**Better:** every AI-side slice catches more. Examples at the 1 % / 5 % points:
+- DetectRL arXiv, LLM-polished AI: 52.7 / 82.4 → 77.8 / 90.1 %
+- DetectRL arXiv, DIPPER-paraphrased: 55.8 / 80.6 → 78.1 / 89.2 %
+- RAID abstracts, paraphrased: 48.3 / 79.5 → 75.2 / 88.4 %
+- DetectRL arXiv, Claude-instant: 4.8 / 33.4 → 26.7 / 48.5 %
+
+**Still weak, even after the gain:**
+- Back-translated AI abstracts (DetectRL): 10.3 % / 26.5 %, AUROC 0.754.
+- Decoder-paraphrased AI in our adversarial set: 11.2 % / 24.6 %, AUROC 0.861.
+- GPT-3.5-paraphrased GPT-4 PubMedQA answers: 10.0 % / 20.5 %.
+- Claude-instant: under 50 % at the 5 % point.
+
+The threshold cannot fix these; the model needs to see such text (§10.5).
+
+**Worse (human side):** more human text gets flagged.
+- Human abstracts polished by an LLM (DetectRL): 0.9 / 10.5 → **6.2 / 25.4 %**.
+- Human abstracts paraphrased by DIPPER: 0.0 / 3.2 → 0.8 / 15.5 %.
+- RAID's paraphrased human abstracts: 0.7 / 14.1 → **9.7 / 28.9 %**.
+- Back-translated and character-perturbed human abstracts stay at 0 %.
+- Whether an LLM-polished human text *should* be flagged is a product decision (§10.5).
+
+**Short passages (0–100 words):** more AI is caught (DetectRL arXiv 66.0 / 83.3 %, SciGen
+62.1 / 90.6 %, ours 83.3 / 94.9 %), but the 5 % promise does not hold on short human text:
+- SciGen: 13.4 % (321 humans)
+- our test set: 10.5 % (124 humans)
+- DetectRL arXiv: 6.6 % (182 humans)
+
+At the 1 % point, short human text stays at 0.0–1.6 %. The backend applies one global
+threshold. `operating_points_by_length` in the file has stricter short-band thresholds, but the
+backend does not read them yet.
+
+### 10.4 The price outside academic text
+
+Human false-positive rate at the 1 % / 5 % points, 2026.12.3 → 2026.12.4 (held-out windows):
+
+| Human text | 1 % point | 5 % point |
+|---|---|---|
+| Webtext (1,006) | 1.9 → **12.5 %** | 17.9 → **33.7 %** |
+| SEO (1,002) | 3.0 → 7.6 % | 9.1 → 16.1 % |
+| News (1,459) | 0.1 → 0.3 % | 1.0 → 4.5 % |
+| Novel (1,886) | 0.1 → 0.6 % | 1.1 → 3.2 % |
+| Wiki (1,215) | 0.1 → 0.1 % | 0.6 → 1.6 % |
+| Informal (467) | 0.0 → 0.4 % | 0.6 → 1.9 % |
+| Unseen-domain non-academic (1,209) | 0.8 → 3.6 % | 4.1 → 8.9 % |
+| Benchmarks: MAGE DialogSum / HellaSwag / TL;DR | 0.6 / 0.2 / 0.3 → 8.6 / 2.0 / 1.9 % | 13.0 / 3.2 / 3.2 → 28.4 / 11.7 / 10.6 % |
+
+The other benchmark human domains stay at or under 2.9 % at the 5 % point. If the app keeps
+accepting any text, it should say that the rates apply to academic writing only. Otherwise a
+web article or SEO page is flagged one time in three at the 5 % point.
+
+**App check:** the backend on `main` (`8ff1ff6`), with no edits, loads the staged file from a
+scratch copy and selects 2026.12.4 as calibrated. The fusion is `modernbert`, the thresholds are
+0.9855 / 0.9566, and no detectors are missing. The file adds a top-level `"scope": "academic"`,
+which the loader ignores.
+
+### 10.5 Proposal: a second fine-tune for academic text (not run; needs the user's approval)
+
+What the numbers above point to, in order of expected gain:
+
+1. **Current generators writing academic sections, not just abstracts.** Introductions,
+   related work, methods, results and discussion, conclusions, and thesis-chapter prose.
+   Generators: GPT-5.4, Claude Sonnet/Haiku 5.5, Gemini 3.8 Flash, Llama 4 Maverick, DeepSeek-V3
+   and Qwen. Keep Grok-4.3 held out. Claude-family text is the weakest generator now (Claude-instant
+   48.5 % at the 5 % point). About 1,800 texts: 6 sections × 6 models × 50, half short
+   (80–150 words) and half long (≈ 500 words).
+2. **Paraphrased and back-translated AI academic text,** the two weakest AI slices. Take about
+   1,000 of the new generations and transform each once: an LLM paraphrase, or a round trip
+   through Portuguese or German (two calls).
+3. **AI-polished human academic paragraphs:** about 800, from public peS2o/arXiv train-split
+   papers. This needs a labelling decision first:
+   - Option A, label them AI: the tool then flags polished human text.
+   - Option B, label them human: the tool learns to tolerate polishing, and the 25 % FPR in §10.3
+     falls.
+
+   DetectRL labels them human; our adversarial set labels `llm_polishing` as AI. I recommend B,
+   with the rule that light language polishing is the author's own work. That matches how
+   universities usually treat grammar tools, but the call is the user's.
+4. **Human counterparts at no cost:** section-matched human paragraphs from peS2o full texts
+   and arXiv (public, pre-2023), about 3 per AI text, so the model does not learn "methods
+   section = AI". Short 40–100-word crops come from the existing crop augmentation, also free.
+
+**Size:** about 3,600 new AI texts. With section-matched humans, that adds about 12,000
+training windows to the 17,878 used before. The split rules are unchanged: new texts inherit
+their paper's group split, and calib and test keep their share, so thresholds and held-out
+checks stay honest.
+
+**Cost estimate:**
+
+| Item | Basis | Estimate |
+|---|---|---|
+| Poe, section generations (1,800) | 2026-12-04 batch: 207,952 points / 2,807 texts ≈ 74 per text | ≈ 135,000 points |
+| Poe, paraphrase / back-translation (1,000 texts, ≈ 1.5 calls each) | input + output ≈ 2× a generation call | ≈ 110,000 points |
+| Poe, polishing human paragraphs (800) | as above | ≈ 60,000 points |
+| Poe, pilot and probes | 2026-12-04: ≈ 6,000 | ≈ 10,000 points |
+| **Poe total** | | **≈ 315,000 points; suggest a 350,000 cap** |
+| Modal, fine-tune on one L4 | 2026-12-05: 17,878 windows, 2 epochs, $0.22; ≈ 30,000 windows | ≈ $0.40 |
+| Modal, re-scoring the calibration windows (≈ 130,000) on 4 L4 | 2026-12-08: 181,443 windows, $0.40 | ≈ $0.30 |
+| Modal, re-scoring the three benchmarks (≈ 280,000 windows) | as above | ≈ $0.65 |
+| Modal, timing test and margin | | ≈ $0.15 |
+| **Modal total** | | **≈ $1.50; suggest a $3 cap** |
+
+Models with long hidden reasoning (as Grok-4.3 had) can cost well over 74 points per text. The
+cap is a hard stop, as in the first batch. What only the user can decide:
+- the two spend caps;
+- the label for polished human text (A or B);
+- whether the app keeps accepting non-academic text, given §10.4.

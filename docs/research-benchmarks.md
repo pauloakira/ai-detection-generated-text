@@ -287,3 +287,12 @@ Worse:
 The cause is the thresholds, not the model. They now have to hold on human SEO and webtext text,
 which ModernBERT scores high. The benchmark humans are far easier than that, so on them the
 new thresholds give almost no false positives.
+
+## 9. Academic subsets (calibration 2026.12.4, staging)
+
+`pipeline.bench.academic` cuts the saved per-text scores to the academic subsets: RAID
+`abstracts`, DetectRL `arxiv` (genre recovered by `pipeline.bench.detectrl_domain`), and MAGE
+`sci_gen` and `pubmed`. It compares two calibrations at their own thresholds and adds the
+non-academic human rows as the price. No model is run. Results and discussion:
+`docs/research-data_calibration.md` §10; full tables in
+`research/data/reports/academic_2026.12.3_vs_2026.12.4.md`.
