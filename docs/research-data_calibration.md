@@ -706,7 +706,11 @@ What the numbers above point to, in order of expected gain:
    (80–150 words) and half long (≈ 500 words).
 2. **Paraphrased and back-translated AI academic text,** the two weakest AI slices. Take about
    1,000 of the new generations and transform each once: an LLM paraphrase, or a round trip
-   through Portuguese or German (two calls).
+   through Portuguese or German (two calls). The final text is English; the
+   other language is only an intermediate step. Scope is English academic text only (the user:
+   "English only, please."); no multilingual data is proposed or costed. The theses.fr
+   abstracts already in use are their English abstracts (`pipeline.extract.theses_fr` keeps
+   `language == en`).
 3. **AI-polished human academic paragraphs:** about 800, from public peS2o/arXiv train-split
    papers. This needs a labelling decision first:
    - Option A, label them AI: the tool then flags polished human text.
