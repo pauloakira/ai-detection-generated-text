@@ -255,6 +255,8 @@ def markdown(res: dict) -> str:
           f"({res['detectrl_unknown']} DetectRL rows unknown in all).",
           "- MAGE is not independent of the base ModernBERT (trained on MAGE).",
           "- Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x).",
+          "- English only: windows that pipeline/lang.py finds not to be English (51 theses.fr "
+          "windows in French) are left out of our held-out sets and of threshold choice.",
           "- The thesis and the AI notes PDF were not read or scored."]
     return "\n".join(L) + "\n"
 
@@ -277,6 +279,8 @@ def main() -> None:
     th = {v: thresholds(c) for v, c in cals.items()}
     benches = load_bench(a.bench_run)
     sc = pd.read_parquet(CALIBRATION / a.new / "scores.parquet")
+    if "english" in sc:   # English only (pipeline/lang.py): some theses.fr abstracts are French
+        sc = sc[sc.english.astype(bool)]
     dom = detectrl_domain.domains(SSD / "bench_cache")
     res = {"old": a.old, "new": a.new, "bench_run": a.bench_run,
            "thresholds": {v: {str(k): t for k, t in x.items()} for v, x in th.items()},

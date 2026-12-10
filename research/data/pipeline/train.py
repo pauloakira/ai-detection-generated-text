@@ -70,6 +70,8 @@ def load_table(mb: str = "modernbert") -> pd.DataFrame:
     df["register"] = np.where(df.academic, "academic", np.where(informal, "informal", "other"))
     # windows the fine-tuned ModernBERT was trained on: its scores there are memorised, so
     # neither its logistic map nor the fusion may be fitted on them
+    from .lang import is_english
+    df["english"] = df.text.map(is_english)
     df["ft_seen"] = False
     if mb != "modernbert":
         roles = pd.read_parquet(DATASETS / "finetune" / "ft_roles.parquet")
@@ -193,13 +195,14 @@ def main() -> None:
     scores["fused"] = sigmoid(fusion.decision_function(
         scores[[f"{d}_prob" for d in fdets]].values))
     meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "register", "label",
-                 "generator", "attack", "group_id", "split", "n_words"]
+                 "generator", "attack", "group_id", "split", "n_words", "english"]
     sc = pd.concat([df[meta_cols], scores], axis=1)
     if a.extra_human:
         if fdets != ["modernbert"]:
             raise SystemExit("--extra-human windows carry only ModernBERT scores: needs "
                              "--fusion-detectors modernbert")
         from .broad_human import OUT as XH
+        from .lang import is_english
         x = pd.read_parquet(XH)
         xs = pd.DataFrame({"modernbert": models["modernbert"].decision_function(
             x[MB_FEATURES].values)})
@@ -209,6 +212,7 @@ def main() -> None:
                            "domain": x.domain, "academic": False, "register": "other",
                            "label": 0, "generator": "human", "attack": "none",
                            "group_id": x.group_id,
+                           "english": x.text.map(is_english) if "text" in x else True,
                            "split": np.where(x.role == "calib", "calib_x", "test_x"),
                            "n_words": x.n_words})
         sc = pd.concat([sc, pd.concat([xm, xs], axis=1)], ignore_index=True)
@@ -227,10 +231,14 @@ def main() -> None:
     acad = a.threshold_scope == "academic"
     target = sc.register.isin(["academic"] if acad else ["academic", "informal"]) & \
         (sc.attack == "none")
+    if acad:   # English only: drop windows whose text is not English (some theses.fr are French)
+        target &= sc.english
+        print(f"[train] non-English academic windows left out of thresholds and test: "
+              f"{int((sc.register.eq('academic') & ~sc.english).sum())}", flush=True)
     ood_splits = ["calib_ood"] if acad else ["calib_ood", "calib_x"]
     cal_h = sc[((sc.split == "calib") & (sc.label == 0) & target) |
                (sc.split.isin(ood_splits) & (sc.label == 0) &
-                (sc.register == "academic" if acad else True))].copy()
+                ((sc.register == "academic") & sc.english if acad else True))].copy()
     # threshold pools: each must hold the target FPR; the stricter threshold wins
     cal_h["pool"] = np.select([cal_h.split == "calib_ood", cal_h.split == "calib_x"],
                               ["unfamiliar", "new_genres"],
@@ -388,7 +396,8 @@ def main() -> None:
                                          "RAID abstracts, MAGE SciGen, pes2o, theses.fr) and "
                                          "on held-aside unseen-domain academic "
                                          "human windows (split=calib_ood, pool 'unfamiliar'). "
-                                         "Scope: academic text. Informal, webtext, SEO, news, "
+                                         "Scope: English academic text (non-English windows "
+                                         "left out by pipeline/lang.py). Informal, webtext, SEO, news, "
                                          "novel and wiki human text played no part in "
                                          "threshold choice") if acad else
                                         ("split=test, academic + informal registers, no attack "

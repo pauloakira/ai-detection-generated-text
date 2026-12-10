@@ -187,29 +187,29 @@ By generator (AI rows ≥ 30):
 
 | set | humans / AI | AUROC | TPR @1% | human FPR @1% | TPR @5% | human FPR @5% |
 |---|---|---|---|---|---|---|
-| in-domain test (academic) | 6437 / 7478 | 0.998 | 72.5% → 87.8% | 0.0% → 0.1% | 90.2% → 95.3% | 0.2% → 0.9% |
+| in-domain test (academic) | 6422 / 7476 | 0.998 | 72.5% → 87.8% | 0.0% → 0.1% | 90.2% → 95.3% | 0.2% → 0.9% |
 | unseen domain (academic, held-out half) | 1384 / 1124 | 1.000 | 75.0% → 90.8% | 0.0% → 0.0% | 93.0% → 96.4% | 0.0% → 0.1% |
-| unseen generator (academic) | 6437 / 5438 | 0.998 | 75.3% → 91.1% | 0.0% → 0.1% | 93.0% → 96.2% | 0.2% → 0.9% |
-| adversarial (academic), all | 6437 / 10431 | 0.983 | 60.3% → 76.6% | 0.0% → 0.1% | 79.1% → 85.5% | 0.2% → 0.9% |
-| adversarial: article_deletion | 6437 / 1034 | 0.992 | 61.7% → 79.2% | 0.0% → 0.1% | 80.8% → 87.0% | 0.2% → 0.9% |
-| adversarial: homoglyph | 6437 / 1051 | 0.997 | 73.5% → 87.2% | 0.0% → 0.1% | 89.4% → 94.1% | 0.2% → 0.9% |
-| adversarial: llm_polishing | 6437 / 1034 | 1.000 | 89.5% → 97.2% | 0.0% → 0.1% | 97.8% → 99.6% | 0.2% → 0.9% |
-| adversarial: paraphrase | 6437 / 1025 | 0.994 | 47.3% → 74.1% | 0.0% → 0.1% | 78.0% → 88.7% | 0.2% → 0.9% |
-| adversarial: paraphrase_decoder | 6437 / 1000 | 0.861 | 5.0% → 11.2% | 0.0% → 0.1% | 14.7% → 24.6% | 0.2% → 0.9% |
-| adversarial: perplexity_misspelling | 6437 / 1058 | 0.997 | 71.3% → 85.3% | 0.0% → 0.1% | 87.8% → 93.6% | 0.2% → 0.9% |
-| adversarial: synonym | 6437 / 1056 | 0.993 | 48.0% → 73.5% | 0.0% → 0.1% | 77.3% → 86.7% | 0.2% → 0.9% |
-| adversarial: upper_lower | 6437 / 1063 | 0.995 | 57.4% → 82.5% | 0.0% → 0.1% | 85.1% → 90.2% | 0.2% → 0.9% |
-| adversarial: whitespace | 6437 / 1055 | 0.997 | 72.5% → 85.6% | 0.0% → 0.1% | 88.1% → 93.4% | 0.2% → 0.9% |
-| adversarial: zero_width_space | 6437 / 1055 | 0.997 | 73.9% → 87.1% | 0.0% → 0.1% | 89.0% → 94.0% | 0.2% → 0.9% |
+| unseen generator (academic) | 6422 / 5438 | 0.998 | 75.3% → 91.1% | 0.0% → 0.1% | 93.0% → 96.2% | 0.2% → 0.9% |
+| adversarial (academic), all | 6422 / 10431 | 0.983 | 60.3% → 76.6% | 0.0% → 0.1% | 79.1% → 85.5% | 0.2% → 0.9% |
+| adversarial: article_deletion | 6422 / 1034 | 0.993 | 61.7% → 79.2% | 0.0% → 0.1% | 80.8% → 87.0% | 0.2% → 0.9% |
+| adversarial: homoglyph | 6422 / 1051 | 0.997 | 73.5% → 87.2% | 0.0% → 0.1% | 89.4% → 94.1% | 0.2% → 0.9% |
+| adversarial: llm_polishing | 6422 / 1034 | 1.000 | 89.5% → 97.2% | 0.0% → 0.1% | 97.8% → 99.6% | 0.2% → 0.9% |
+| adversarial: paraphrase | 6422 / 1025 | 0.994 | 47.3% → 74.1% | 0.0% → 0.1% | 78.0% → 88.7% | 0.2% → 0.9% |
+| adversarial: paraphrase_decoder | 6422 / 1000 | 0.861 | 5.0% → 11.2% | 0.0% → 0.1% | 14.7% → 24.6% | 0.2% → 0.9% |
+| adversarial: perplexity_misspelling | 6422 / 1058 | 0.997 | 71.3% → 85.3% | 0.0% → 0.1% | 87.8% → 93.6% | 0.2% → 0.9% |
+| adversarial: synonym | 6422 / 1056 | 0.993 | 48.0% → 73.5% | 0.0% → 0.1% | 77.3% → 86.7% | 0.2% → 0.9% |
+| adversarial: upper_lower | 6422 / 1063 | 0.995 | 57.4% → 82.5% | 0.0% → 0.1% | 85.1% → 90.2% | 0.2% → 0.9% |
+| adversarial: whitespace | 6422 / 1055 | 0.997 | 72.5% → 85.6% | 0.0% → 0.1% | 88.1% → 93.4% | 0.2% → 0.9% |
+| adversarial: zero_width_space | 6422 / 1055 | 0.997 | 73.9% → 87.1% | 0.0% → 0.1% | 89.0% → 94.0% | 0.2% → 0.9% |
 | adversarial humans: human | 3633 / 0 | – | – → – | 0.0% → 0.3% | – → – | 0.6% → 3.0% |
-| in-domain test, 0-100 words | 124 / 1304 | 0.981 | 63.2% → 83.3% | 0.0% → 0.8% | 86.5% → 94.9% | 1.6% → 10.5% |
-| in-domain test, 101-200 words | 1316 / 2517 | 0.993 | 73.6% → 87.8% | 0.0% → 0.4% | 90.2% → 95.1% | 0.7% → 3.1% |
-| in-domain test, 201-300 words | 788 / 898 | 0.997 | 73.5% → 86.2% | 0.0% → 0.1% | 88.5% → 93.2% | 0.3% → 0.6% |
-| in-domain test, >300 words | 4209 / 2759 | 0.999 | 75.6% → 90.4% | 0.0% → 0.0% | 92.5% → 96.3% | 0.0% → 0.0% |
+| in-domain test, 0-100 words | 124 / 1303 | 0.981 | 63.2% → 83.3% | 0.0% → 0.8% | 86.6% → 94.9% | 1.6% → 10.5% |
+| in-domain test, 101-200 words | 1310 / 2517 | 0.993 | 73.6% → 87.8% | 0.0% → 0.4% | 90.2% → 95.1% | 0.7% → 3.1% |
+| in-domain test, 201-300 words | 781 / 898 | 0.997 | 73.5% → 86.2% | 0.0% → 0.1% | 88.5% → 93.2% | 0.3% → 0.6% |
+| in-domain test, >300 words | 4207 / 2758 | 0.999 | 75.6% → 90.4% | 0.0% → 0.0% | 92.5% → 96.3% | 0.0% → 0.0% |
 | held-out academic humans: mage | 1024 / 0 | – | – → – | 0.0% → 0.4% | – → – | 0.8% → 3.1% |
-| held-out academic humans: pes2o | 5304 / 0 | – | – → – | 0.0% → 0.0% | – → – | 0.0% → 0.1% |
+| held-out academic humans: pes2o | 5303 / 0 | – | – → – | 0.0% → 0.0% | – → – | 0.0% → 0.1% |
 | held-out academic humans: raid | 519 / 0 | – | – → – | 0.0% → 0.6% | – → – | 1.0% → 4.8% |
-| held-out academic humans: theses_fr | 974 / 0 | – | – → – | 0.0% → 0.0% | – → – | 0.0% → 0.2% |
+| held-out academic humans: theses_fr | 960 / 0 | – | – → – | 0.0% → 0.0% | – → – | 0.0% → 0.2% |
 
 ## 3. The price: non-academic human text
 
@@ -218,11 +218,11 @@ Our held-out sets (windows; `calibration-side` rows were part of 2026.12.3's thr
 | set | humans | FPR @1% point | FPR @5% point |
 |---|---|---|---|
 | held-out drlx:news | 1459 | 0.1% → 0.3% | 1.0% → 4.5% |
-| held-out drlx:novel | 1886 | 0.1% → 0.6% | 1.1% → 3.2% |
-| held-out drlx:seo | 1002 | 3.0% → 7.6% | 9.1% → 16.1% |
+| held-out drlx:novel | 1885 | 0.1% → 0.6% | 1.1% → 3.2% |
+| held-out drlx:seo | 1001 | 3.0% → 7.6% | 9.1% → 16.1% |
 | held-out drlx:webtext | 1006 | 1.9% → 12.5% | 17.9% → 33.7% |
 | held-out drlx:wiki | 1215 | 0.1% → 0.1% | 0.6% → 1.6% |
-| held-out new genres, all | 6568 | 0.8% → 3.3% | 4.8% → 9.8% |
+| held-out new genres, all | 6566 | 0.8% → 3.4% | 4.8% → 9.8% |
 | informal humans (test) | 467 | 0.0% → 0.4% | 0.6% → 1.9% |
 | unseen-domain non-academic humans | 1209 | 0.8% → 3.6% | 4.1% → 8.9% |
 | calibration-side drlx:news (used for 2026.12.3 thresholds) | 1470 | 0.0% → 0.4% | 1.0% → 3.9% |
@@ -259,4 +259,5 @@ Benchmarks, clean non-academic humans (texts):
 - DetectRL AI rows carry no genre; `pipeline.bench.detectrl_domain` recovers it from the files' block layout. The shuffled Varying_Length AI rows and the mixed human-attack files stay mostly unknown and are not in the arXiv subset (9413 DetectRL rows unknown in all).
 - MAGE is not independent of the base ModernBERT (trained on MAGE).
 - Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x).
+- English only: windows that pipeline/lang.py finds not to be English (51 theses.fr windows in French) are left out of our held-out sets and of threshold choice.
 - The thesis and the AI notes PDF were not read or scored.

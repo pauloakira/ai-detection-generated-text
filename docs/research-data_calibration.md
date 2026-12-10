@@ -604,6 +604,12 @@ python -m pipeline.bench.academic --old 2026.12.3 --new 2026.12.4   # saved scor
   SciGen (1,018), pes2o papers (3,224) and theses.fr abstracts (816). The held-aside
   unseen-domain academic humans form the `unfamiliar` pool (pes2o fields, 1,360). Webtext, SEO,
   news, novel, wiki and informal text play no part. Benchmark texts play no part.
+- **English only** (the user: "English only, please."): `pipeline/lang.py` screens each
+  window by stopword shares. It found 51 theses.fr windows tagged `en` in the source that are
+  French, plus 18 AI windows in other languages, 69 in all. They are left out of threshold
+  choice (the theses pool goes from 816 to 802) and of the held-out checks. The thresholds came
+  out identical, because RAID abstracts and SciGen set them. The 23 French human windows in the
+  train split stay in the fine-tuned model's training data; a later fine-tune should drop them.
 - **Result:** 1 % → **0.9855**, 5 % → **0.9566** (2026.12.3: 0.9872 / 0.9841). RAID abstracts
   set the 5 % cut and MAGE SciGen sets the 1 % cut. pes2o and theses humans score far lower.
 - **Rejected first try:** pooling all academic humans into one pool gave 0.9641 / 0.0775. That
