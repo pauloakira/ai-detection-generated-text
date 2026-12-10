@@ -54,18 +54,21 @@ def remote_train(mode: str) -> dict:
 
 
 @app.local_entrypoint()
-def main(mode: str = "timing"):
+def main(mode: str = "timing", data_dir: str = "finetune", dest_dir: str = ""):
+    """data_dir: folder under DATASETS with ft_data.parquet. dest_dir: where the weights go
+    (default <SSD>/models/..., the app's path; the second fine-tune passes a staging folder)."""
     from .paths import DATASETS, SSD
 
-    data = DATASETS / "finetune" / "ft_data.parquet"
+    data = DATASETS / data_dir / "ft_data.parquet"
     with vol.batch_upload(force=True) as up:
         up.put_file(str(data), "/ft_data.parquet")
     t0 = time.time()
     log = remote_train.remote(mode)
     wall = time.time() - t0
     print(f"[modal] {mode} on {GPU}: wall {wall:.0f}s, train {log.get('train_seconds')}s")
-    dest = SSD / "models" / ("modernbert-ft-timing" if mode == "timing" else
-                             f"modernbert-ft-{time.strftime('%Y%m%d')}")
+    root = Path(dest_dir) if dest_dir else SSD / "models"
+    dest = root / ("modernbert-ft-timing" if mode == "timing" else
+                   f"modernbert-ft-{time.strftime('%Y%m%d')}")
     dest.mkdir(parents=True, exist_ok=True)
     for e in vol.listdir("/out"):
         name = Path(e.path).name

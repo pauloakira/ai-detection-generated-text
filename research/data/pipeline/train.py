@@ -74,7 +74,8 @@ def load_table(mb: str = "modernbert") -> pd.DataFrame:
     df["english"] = df.text.map(is_english)
     df["ft_seen"] = False
     if mb != "modernbert":
-        roles = pd.read_parquet(DATASETS / "finetune" / "ft_roles.parquet")
+        roles = pd.read_parquet(DATASETS / ("finetune2" if mb == "modernbert_ft2" else "finetune")
+                                / "ft_roles.parquet")
         df["ft_seen"] = df.win_id.isin(roles.win_id[roles.role == "ft"])
     missing = len(win) - len(df)
     if missing:
@@ -148,7 +149,7 @@ def main() -> None:
     ap.add_argument("--ood-calib", action="store_true",
                     help="also hold thresholds on half of the unseen-domain human documents "
                          "(moved to split=calib_ood; the other half stays for evaluation)")
-    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft"],
+    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft", "modernbert_ft2"],
                     help="ModernBERT feature set: published checkpoint or our fine-tune")
     ap.add_argument("--fusion-detectors", default=",".join(DETECTORS),
                     help="detectors the fused verdict uses (2026.12.3: modernbert); the others "
@@ -160,6 +161,8 @@ def main() -> None:
                     help="academic: thresholds and test operating points use academic human "
                          "windows only (calib academic + calib_ood academic); informal, "
                          "webtext, SEO, news, novel and wiki are left out of threshold choice")
+    ap.add_argument("--english-train", action="store_true",
+                    help="fit only on English train windows (pipeline/lang.py)")
     ap.add_argument("--no-cascade", action="store_true",
                     help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
@@ -169,7 +172,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     df = load_table(a.mb)
-    tr = df[df.split == "train"]
+    tr = df[(df.split == "train") & (df.english if a.english_train else True)]
     print(f"[train] train windows: {len(tr)} ({tr.label.mean():.2f} AI)", flush=True)
 
     # ---- out-of-fold detector scores for the fusion -------------------------------------

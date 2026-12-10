@@ -372,9 +372,55 @@ def extract() -> pd.DataFrame:
     return _finish(out.drop(columns=["polisher", "polish_sim"]), "acad2")
 
 
+# ------------------------------------------------------------------------------ leak check
+def leakcheck() -> pd.DataFrame:
+    """Drop-list of academic2 / pes2o_x documents with an exact or near-duplicate window in an
+    academic benchmark text (RAID abstracts, DetectRL arXiv, MAGE SciGen / PubMedQA), so no
+    benchmark text reaches training. Reads benchmark texts from <SSD>/bench_cache."""
+    from .bench import data, detectrl_domain
+    from .bench.leak import LeakIndex, exact_hash, signature
+    from .paths import SSD
+    from .textnorm import normalise, windows
+
+    cache = SSD / "bench_cache"
+    parts = []
+    r = data.load("raid_slice", cache, sample=None, files=10)
+    parts.append(r[r.domain == "abstracts"].assign(b="raid_slice"))
+    m = data.load("mage", cache, sample=None)
+    parts.append(m[m.domain.isin(["sci_gen", "pubmed"])].assign(b="mage"))
+    d = data.load("detectrl", cache, sample=None)
+    dom = detectrl_domain.domains(cache).set_index("text_id").domain
+    d = d[d.text_id.map(dom).fillna("").isin(["arxiv", ""])]
+    parts.append(d.assign(b="detectrl"))
+    bt = pd.concat(parts, ignore_index=True).drop_duplicates("text")
+    ws, lab = [], []
+    for t, b in zip(bt.text, bt.b):
+        for w in windows(normalise(t), already_normalised=True):
+            ws.append(w.text)
+            lab.append(b)
+    print(f"[academic2] benchmark index: {len(bt)} texts, {len(ws)} windows", flush=True)
+    idx = LeakIndex(np.array([exact_hash(w) for w in ws], dtype=np.uint64),
+                    np.stack([signature(w) for w in ws]), np.array(lab))
+    docs = pd.concat([pd.read_parquet(DOCS / f"{s}.parquet") for s in ("pes2o_x", "acad2")
+                      if (DOCS / f"{s}.parquet").exists()], ignore_index=True)
+    hit = []
+    for doc_id, t in zip(docs.doc_id, docs.text):
+        for w in windows(normalise(t), already_normalised=True):
+            ex, near = idx.check_window(w.text)
+            if ex or near:
+                hit.append((doc_id, ex or near))
+                break
+    out = pd.DataFrame(hit, columns=["doc_id", "bench"])
+    OUT.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(OUT / "bench_overlap.parquet", index=False)
+    print(f"[academic2] docs checked {len(docs)}; overlapping a benchmark text: {len(out)} "
+          f"{out.bench.value_counts().to_dict()}", flush=True)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["humans", "plan", "run", "extract"])
+    ap.add_argument("step", choices=["humans", "plan", "run", "extract", "leakcheck"])
     ap.add_argument("--kinds", default="polish,rewrite,paraphrase,backtrans,section,section_heldout")
     ap.add_argument("--per-kind", type=int, default=None, help="pilot: tasks per (kind, model)")
     ap.add_argument("--cap", type=int, default=340_000)
@@ -388,6 +434,8 @@ def main() -> None:
         plan()
     elif a.step == "extract":
         extract()
+    elif a.step == "leakcheck":
+        leakcheck()
     else:
         if not a.pay:
             sys.exit("Generation is paid: pass --pay.")
