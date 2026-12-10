@@ -38,13 +38,13 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > human SEO and webtext text scores high on ModernBERT. AUROC improves on every held-out set; TPR
 > at the operating points falls on our own test sets. 2026.12.0 and 2026.12.2 stay published as fallbacks.
 >
-> **Calibration `2026.12.4` (2026-12-09, staging only, §10).** Scope narrowed to academic text
+> **Calibration `2026.12.4` (2026-12-10, published to `<SSD>/calibration/2026.12.4/` on the user's approval, §10.6).** Scope narrowed to academic text
 > (papers, theses, articles) at the user's request. Same ModernBERT weights and the same
 > ModernBERT-only fusion as 2026.12.3; only the thresholds change. They are tuned on academic
 > human text alone, one pool per academic source (the stricter wins): 1 % → 0.9855, 5 % → 0.9566.
 > On academic text TPR rises at both points and human FPR holds the promise except on short
 > passages and polished or paraphrased human text (§10.3); on
-> webtext and SEO it does not hold (§10.4). Not published; publishing is the user's call.
+> webtext and SEO it does not hold (§10.4). 2026.12.0, 2026.12.2 and 2026.12.3 stay as fallbacks.
 
 ---
 
@@ -584,7 +584,7 @@ left in place as fallbacks. Checks after copying:
 
 To roll back, set `CALIBRATION_VERSION=2026.12.2` (or move the 2026.12.3 folder out).
 
-## 10. Academic scope (`2026.12.4`, staging only)
+## 10. Academic scope (`2026.12.4`, published)
 
 The user narrowed the tool to academic text: "I am not much worried about identifying texts
 that are not academic. I think we should focus on academic ones (papers, thesis, articles,
@@ -755,3 +755,19 @@ cap is a hard stop, as in the first batch. What only the user can decide:
 - the two spend caps;
 - the label for polished human text (A or B);
 - whether the app keeps accepting non-academic text, given §10.4.
+
+### 10.6 Publication (2026-12-10)
+
+The user approved publishing ("1. Agree", in reply to "Publish 2026.12.4? I recommend yes.").
+`calibration.json` and `classical_tfidf.joblib` were copied unchanged from staging to
+`<SSD>/calibration/2026.12.4/`. 2026.12.0, 2026.12.2 and 2026.12.3 stay in place as fallbacks.
+
+| Check | Result |
+|---|---|
+| `calibration.json` sha256, staged vs published | identical, `bf070534…2e7c` |
+| `classical_tfidf.joblib` sha256, staged vs published | identical, `ff35120c…572d` |
+| `created` newer than 2026.12.3 | 2026-12-10T22:27:12Z > 2026-12-08T04:45:49Z |
+| `model_sha256` vs `models/modernbert-ft-20261205/model.safetensors` | match, `82ccbfc2…9b26` |
+| Backend loader on `main` (`8ff1ff6`), `CALIBRATION_VERSION` unset | sees 2026.12.0, .2, .3, .4; selects **2026.12.4**, calibrated, fusion `modernbert`, thresholds 0.9855 / 0.9566, no missing detectors |
+
+To roll back, set `CALIBRATION_VERSION=2026.12.3`.
