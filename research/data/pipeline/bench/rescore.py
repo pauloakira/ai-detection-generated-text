@@ -46,13 +46,15 @@ def main() -> None:
     ap.add_argument("--leak-index", type=Path, default=SSD / "bench" / "leak_index_2026.12.3.npz")
     ap.add_argument("--benches", default="detectrl,mage,raid_slice")
     ap.add_argument("--run-id", default="")
+    ap.add_argument("--logits-dir", type=Path, default=LOGITS,
+                    help="per-window logits (default: the 2026.12.2 weights' logits)")
     a = ap.parse_args()
     cal = json.loads((a.calibration_dir / "calibration.json").read_text())
     run_id = a.run_id or f"offline-{cal['version']}"
     run_dir = run.run_dir_default(run_id)
     ours = {round(o["target_fpr"], 4): float(o["threshold"]) for o in cal["operating_points"]}
     for bench in a.benches.split(","):
-        src = LOGITS / bench
+        src = a.logits_dir / bench
         parts = sorted((src / "windows").glob("part-*.parquet"))
         w = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
         ws = window_scores(cal, w)

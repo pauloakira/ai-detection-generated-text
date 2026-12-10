@@ -34,6 +34,13 @@ SLOW_TIMING = {"gpu": "L4", "windows_per_s": 61.5, "load_s": 60}
 OUT = "/window_logits"
 
 
+def _run() -> dict:
+    """Which calibration (weights) and output folder this run uses: /vol/assets/logits_run.json,
+    written by main(--cal ...); absent = the original 2026.12.2 run."""
+    p = ROOT / "assets" / "logits_run.json"
+    return json.loads(p.read_text()) if p.exists() else {"cal": CAL, "out": OUT}
+
+
 @app.function(image=image, cpu=2, memory=8192, timeout=15 * 60, retries=0,
               volumes={str(ROOT): vol}, max_containers=1)
 def windows_per_text(benches: list[str]) -> dict:
@@ -58,7 +65,8 @@ class LogitScorer:
 
         t0 = time.time()
         vol.reload()
-        self.feats = ModelFeatures(Calibration(_cal_dir(CAL)), ROOT / "assets", gpt2=False)
+        self.feats = ModelFeatures(Calibration(_cal_dir(_run()["cal"])), ROOT / "assets",
+                                   gpt2=False)
         self.load_s = time.time() - t0
         self.task = os.environ.get("MODAL_TASK_ID", "")
 
@@ -73,7 +81,7 @@ class LogitScorer:
         t0 = time.time()
         base = {"bench": shard["bench"], "index": shard["index"], "task": self.task,
                 "load_s": self.load_s}
-        out = ROOT / OUT.lstrip("/") / shard["bench"] / f"part-{shard['index']:04d}.parquet"
+        out = ROOT / _run()["out"].lstrip("/") / shard["bench"] / f"part-{shard['index']:04d}.parquet"
         if out.exists():
             return {**base, "skipped": True, "seconds": time.time() - t0, "windows": 0}
         d = pd.read_parquet(ROOT / "data" / TAG / f"{shard['bench']}.parquet",
@@ -97,10 +105,30 @@ class LogitScorer:
 
 @app.local_entrypoint()
 def main(benches: str = "mage,raid_slice", max_usd: float = 0.0, gpus: int = 4,
-         shard_windows: int = 20000, fetch: bool = False, dest: str = ""):
+         shard_windows: int = 20000, fetch: bool = False, dest: str = "", cal: str = "",
+         cal_dir: str = "", model_dir: str = "", out: str = ""):
+    """--cal/--cal-dir/--model-dir/--out: score with another calibration's weights (e.g. a
+    staged second fine-tune). Uploads that calibration.json and the weights (our own model)
+    to /vol/assets at the path the calibration names, and writes parts under --out."""
+    global OUT
+    if out:
+        OUT = out
     if fetch:
         _fetch(Path(dest) if dest else None)
         return
+    if cal:
+        c = json.loads((Path(cal_dir) / "calibration.json").read_text())
+        rel = c["detectors"]["modernbert"]["model"]
+        with vol.batch_upload(force=True) as up:
+            up.put_file(str(Path(cal_dir) / "calibration.json"),
+                        f"/assets/calibration/{cal}/calibration.json")
+            for f in Path(model_dir).iterdir():
+                if f.suffix in (".json", ".safetensors"):
+                    up.put_file(str(f), f"/assets/{rel}/{f.name}")
+            tmp = Path("/tmp/aidetect-logits-run.json")
+            tmp.write_text(json.dumps({"cal": cal, "out": OUT}))
+            up.put_file(str(tmp), "/assets/logits_run.json")
+        print(f"[logits] uploaded calibration {cal} and weights to /vol/assets/{rel}; out {OUT}")
     try:
         B._check_max(max_usd)
     except B.BudgetError as e:
