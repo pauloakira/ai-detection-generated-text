@@ -70,6 +70,8 @@ def load_table(mb: str = "modernbert") -> pd.DataFrame:
     df["register"] = np.where(df.academic, "academic", np.where(informal, "informal", "other"))
     # windows the fine-tuned ModernBERT was trained on: its scores there are memorised, so
     # neither its logistic map nor the fusion may be fitted on them
+    from .lang import is_english
+    df["english"] = df.text.map(is_english)
     df["ft_seen"] = False
     if mb != "modernbert":
         roles = pd.read_parquet(DATASETS / "finetune" / "ft_roles.parquet")
@@ -154,6 +156,10 @@ def main() -> None:
     ap.add_argument("--extra-human", action="store_true",
                     help="add pipeline.broad_human windows: role 'calib' joins threshold choice "
                          "as pool 'new_genres', role 'test' is kept for evaluation (split test_x)")
+    ap.add_argument("--threshold-scope", default="all", choices=["all", "academic"],
+                    help="academic: thresholds and test operating points use academic human "
+                         "windows only (calib academic + calib_ood academic); informal, "
+                         "webtext, SEO, news, novel and wiki are left out of threshold choice")
     ap.add_argument("--no-cascade", action="store_true",
                     help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
@@ -189,13 +195,14 @@ def main() -> None:
     scores["fused"] = sigmoid(fusion.decision_function(
         scores[[f"{d}_prob" for d in fdets]].values))
     meta_cols = ["win_id", "doc_id", "source", "domain", "academic", "register", "label",
-                 "generator", "attack", "group_id", "split", "n_words"]
+                 "generator", "attack", "group_id", "split", "n_words", "english"]
     sc = pd.concat([df[meta_cols], scores], axis=1)
     if a.extra_human:
         if fdets != ["modernbert"]:
             raise SystemExit("--extra-human windows carry only ModernBERT scores: needs "
                              "--fusion-detectors modernbert")
         from .broad_human import OUT as XH
+        from .lang import is_english
         x = pd.read_parquet(XH)
         xs = pd.DataFrame({"modernbert": models["modernbert"].decision_function(
             x[MB_FEATURES].values)})
@@ -205,6 +212,7 @@ def main() -> None:
                            "domain": x.domain, "academic": False, "register": "other",
                            "label": 0, "generator": "human", "attack": "none",
                            "group_id": x.group_id,
+                           "english": x.text.map(is_english) if "text" in x else True,
                            "split": np.where(x.role == "calib", "calib_x", "test_x"),
                            "n_words": x.n_words})
         sc = pd.concat([sc, pd.concat([xm, xs], axis=1)], ignore_index=True)
@@ -220,12 +228,23 @@ def main() -> None:
     sc.to_parquet(out / "scores.parquet", index=False)
 
     # ---- thresholds on human calibration windows ----------------------------------------
-    target = sc.register.isin(["academic", "informal"]) & (sc.attack == "none")
+    acad = a.threshold_scope == "academic"
+    target = sc.register.isin(["academic"] if acad else ["academic", "informal"]) & \
+        (sc.attack == "none")
+    if acad:   # English only: drop windows whose text is not English (some theses.fr are French)
+        target &= sc.english
+        print(f"[train] non-English academic windows left out of thresholds and test: "
+              f"{int((sc.register.eq('academic') & ~sc.english).sum())}", flush=True)
+    ood_splits = ["calib_ood"] if acad else ["calib_ood", "calib_x"]
     cal_h = sc[((sc.split == "calib") & (sc.label == 0) & target) |
-               (sc.split.isin(["calib_ood", "calib_x"]) & (sc.label == 0))].copy()
+               (sc.split.isin(ood_splits) & (sc.label == 0) &
+                ((sc.register == "academic") & sc.english if acad else True))].copy()
     # threshold pools: each must hold the target FPR; the stricter threshold wins
     cal_h["pool"] = np.select([cal_h.split == "calib_ood", cal_h.split == "calib_x"],
-                              ["unfamiliar", "new_genres"], cal_h.register)
+                              ["unfamiliar", "new_genres"],
+                              # academic scope: one pool per academic source (abstracts, SciGen,
+                              # pes2o papers, theses), so no source's humans dominate the cut
+                              "academic:" + cal_h.source if acad else cal_h.register)
     test = sc[(sc.split == "test") & target]
     print(f"[train] calib human windows: {cal_h.pool.value_counts().to_dict()}; "
           f"test windows: {len(test)}", flush=True)
@@ -369,7 +388,19 @@ def main() -> None:
             d: "calibrated for display only; not part of the verdict"
             for d in DETECTORS if d not in fdets}}),
         "operating_points": fused_ops,
-        "operating_points_measured_on": "split=test, academic + informal registers, no attack "
+        **({"scope": "academic"} if acad else {}),
+        "operating_points_measured_on": ("split=test, academic register only, no attack "
+                                         "(windows); each threshold is the stricter of the ones "
+                                         "giving the target FPR on split=calib human academic "
+                                         "windows of each source (pools 'academic:<source>': "
+                                         "RAID abstracts, MAGE SciGen, pes2o, theses.fr) and "
+                                         "on held-aside unseen-domain academic "
+                                         "human windows (split=calib_ood, pool 'unfamiliar'). "
+                                         "Scope: English academic text (non-English windows "
+                                         "left out by pipeline/lang.py). Informal, webtext, SEO, news, "
+                                         "novel and wiki human text played no part in "
+                                         "threshold choice") if acad else
+                                        ("split=test, academic + informal registers, no attack "
                                         "(windows); each threshold is the stricter of the ones "
                                         "giving the target FPR on split=calib human academic "
                                         "windows and on calib human informal windows"
@@ -379,7 +410,7 @@ def main() -> None:
                                         + ("; and on extra unseen-genre human windows "
                                            "(pipeline.broad_human, DetectRL-X news, novel, "
                                            "SEO, webtext, wiki; split=calib_x, pool "
-                                           "'new_genres')" if a.extra_human else ""),
+                                           "'new_genres')" if a.extra_human else "")),
         # Not "cascade": the backend compares cascade.low/high with its *heuristic* cheap score,
         # which would skip the expensive detectors on a meaningless number. Absent = run them
         # everywhere (fail-safe) until the backend's cheap score is P_tfidf.
