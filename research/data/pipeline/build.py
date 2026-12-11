@@ -20,8 +20,9 @@ from .splits import assign
 from .textnorm import normalise, windows
 
 SEED = 13
-SOURCES = ["pes2o", "theses_fr", "localgen", "informal", "raid", "mage", "detectrl_x"]  # dedup priority
-MAX_WINDOWS = {"pes2o": 4}  # random windows per long human paper (compute budget)
+SOURCES = ["pes2o", "pes2o_x", "theses_fr", "localgen", "acad2", "informal", "raid", "mage",
+           "detectrl_x"]  # dedup priority
+MAX_WINDOWS = {"pes2o": 4, "pes2o_x": 4}  # random windows per long human paper (compute budget)
 DEFAULT_MAX_WINDOWS = 2
 # per-(split, source, domain, label) caps on documents, to keep feature extraction bounded
 DOC_CAPS = {
@@ -38,6 +39,13 @@ def main() -> None:
     ensure_dirs()
     docs = pd.concat([pd.read_parquet(DOCS / f"{s}.parquet") for s in SOURCES
                       if (DOCS / f"{s}.parquet").exists()], ignore_index=True)
+    # academic2 documents that overlap a benchmark text (pipeline.academic2 leakcheck) never
+    # enter the corpus, so the benchmarks stay an independent test
+    ov = DOCS.parent / "academic2" / "bench_overlap.parquet"
+    if ov.exists():
+        drop = set(pd.read_parquet(ov).doc_id)
+        print(f"[build] dropping {len(drop)} academic2 docs that overlap benchmark texts")
+        docs = docs[~docs.doc_id.isin(drop)]
     docs["split"] = assign(docs)
     docs = docs[docs.split != "drop"]
     # DetectRL-X adversarial: academic domain only

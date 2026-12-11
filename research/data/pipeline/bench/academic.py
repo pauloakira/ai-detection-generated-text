@@ -163,6 +163,25 @@ def ours_rows(sc: pd.DataFrame, th: dict) -> dict:
         lab = f"{lo}-{hi}" if hi < 10**9 else f">{lo - 1}"
         res[f"in-domain test, {lab} words"] = block(inb[inb.label == 0].fused.values,
                                                     inb[inb.label == 1].fused.values, th)
+    # academic2 (second fine-tune data): held-out paragraphs of dated papers / thesis abstracts
+    a2 = sc[(sc.source == "acad2") & sc.split.isin(["test", "unseen_domain", "unseen_gen"])]
+    if len(a2):
+        h_orig = sc[sc.split.isin(["test", "unseen_domain"]) & (sc.label == 0) & clean &
+                    sc.source.isin(["pes2o_x", "theses_fr", "acad2"])].fused.values
+        res["academic2: humans, original (pes2o_x + theses + acad2 originals, held out)"] = \
+            block(h_orig, np.array([]), th)
+        names = {"llm_polish_light": "humans, lightly LLM-polished (label human)",
+                 "llm_rewrite": "AI: thorough LLM rewrite of a human paragraph",
+                 "llm_paraphrase": "AI: paraphrase of AI text",
+                 "back_translation": "AI: back-translated (pt/de)"}
+        for k, g in a2[a2.attack != "none"].groupby("attack"):
+            lab = names.get(k, k)
+            res[f"academic2: {lab}"] = (block(g.fused.values, np.array([]), th) if k ==
+                                        "llm_polish_light" else block(h_orig, g.fused.values, th))
+        sec = a2[(a2.label == 1) & (a2.attack == "none")]
+        for k, g in sec.groupby(np.where(sec.split == "unseen_gen", "held-out grok-4.3",
+                                         "seen generators")):
+            res[f"academic2: AI sections from title/outline, {k}"] = block(h_orig, g.fused.values, th)
     hum = sc[(sc.label == 0) & acad & clean & sc.split.isin(["test", "unseen_domain"])]
     for k, gg in hum.groupby("source"):
         res[f"held-out academic humans: {k}"] = block(gg.fused.values, np.array([]), th)
@@ -202,14 +221,16 @@ def table(old: dict, new: dict, kind: str = "both") -> list[str]:
     if kind == "human":
         L = ["| set | humans | FPR @1% point | FPR @5% point |", "|---|---|---|---|"]
         for k, o in old.items():
-            n = new[k]
+            n = new.get(k, {})
             L.append(f"| {k} | {o['n_human']} | {_pp(o, n, 'fpr@0.01')} | {_pp(o, n, 'fpr@0.05')} |")
         return L
     L = ["| set | humans / AI | AUROC | TPR @1% | human FPR @1% | TPR @5% | human FPR @5% |",
          "|---|---|---|---|---|---|---|"]
     for k, o in old.items():
-        n = new[k]
-        L.append(f"| {k} | {o['n_human']} / {o['n_ai']} | {_a(o['auroc'])} | "
+        n = new.get(k, {})
+        au = (_a(o["auroc"]) if o["auroc"] == n.get("auroc") else
+              f"{_a(o['auroc'])} → {_a(n.get('auroc'))}")
+        L.append(f"| {k} | {o['n_human']} / {o['n_ai']} | {au} | "
                  f"{_pp(o, n, 'tpr@0.01')} | {_pp(o, n, 'fpr@0.01')} | "
                  f"{_pp(o, n, 'tpr@0.05')} | {_pp(o, n, 'fpr@0.05')} |")
     return L
@@ -220,11 +241,15 @@ def markdown(res: dict) -> str:
     th = res["thresholds"]
     L = [f"# Academic text: calibration {vo} → {vn}\n",
          f"Thresholds (fused scale): 1 % point {th[vo]['0.01']:.4f} → {th[vn]['0.01']:.4f}; "
-         f"5 % point {th[vo]['0.05']:.4f} → {th[vn]['0.05']:.4f}. Both verdicts are ModernBERT "
-         "alone with the same weights and the same fusion map, so AUROC is identical and only "
-         "the operating points move. Each cell is old → new. Benchmarks: independent view "
-         f"(run `{res['bench_run']}`, no model run). Human FPR on the benchmarks uses clean "
-         "humans of the same subset.\n"]
+         f"5 % point {th[vo]['0.05']:.4f} → {th[vn]['0.05']:.4f}. "
+         + ("Both verdicts are ModernBERT alone with the same weights and the same fusion map, "
+            "so AUROC is identical and only the operating points move. "
+            if res.get("same_model", True) else
+            "The two calibrations use different ModernBERT weights, so AUROC moves too (shown "
+            "old → new where it differs); both sides are scored on the same texts and windows. ")
+         + "Each cell is old → new. Benchmarks: independent view "
+         f"(runs `{res['bench_run']}` → `{res.get('bench_run_new', res['bench_run'])}`, no "
+         "model run). Human FPR on the benchmarks uses clean humans of the same subset.\n"]
     L += ["## 1. Benchmarks, academic subsets\n"]
     bo, bn = res["bench"][vo], res["bench"][vn]
     L += table({NAMES[tuple(k.split(':'))]: v["overall"] for k, v in bo.items()},
@@ -254,11 +279,35 @@ def markdown(res: dict) -> str:
           "human-attack files stay mostly unknown and are not in the arXiv subset "
           f"({res['detectrl_unknown']} DetectRL rows unknown in all).",
           "- MAGE is not independent of the base ModernBERT (trained on MAGE).",
-          "- Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x).",
+          ("- Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x)."
+           if res.get("same_model", True) else
+           "- Leak exclusions: a text is kept only if it is clean under both runs' leak indexes "
+           "(2026.12.3 index for the old run, the rebuilt index with the second fine-tune's "
+           "windows for the new run) and scored in both. The new model was scored on the "
+           "academic subsets only, so the benchmarks' non-academic humans are not measured."),
           "- English only: windows that pipeline/lang.py finds not to be English (51 theses.fr "
           "windows in French) are left out of our held-out sets and of threshold choice.",
           "- The thesis and the AI notes PDF were not read or scored."]
     return "\n".join(L) + "\n"
+
+
+def old_model_scores(sc: pd.DataFrame, cal_old: dict, version: str) -> pd.DataFrame:
+    """The new window table scored with an older calibration (other weights): its own saved
+    fused score where it has the window, else its ModernBERT map applied to that model's
+    per-window logits (pipeline.features `modernbert_ft`)."""
+    from .. import features as F
+    from .rescore import sig, window_scores
+
+    prev = pd.read_parquet(CALIBRATION / version / "scores.parquet", columns=["win_id", "fused"])
+    lg = F.load("modernbert_ft").rename(columns={"logit_1_minus_0": "logit"})
+    lg = lg[~lg.win_id.isin(prev.win_id)]
+    w = pd.DataFrame({"text_sha1": lg.win_id.values, "logit": lg.logit.values,
+                      "heuristic": np.nan})
+    ws = window_scores(cal_old, w)
+    m = pd.concat([prev, pd.DataFrame({"win_id": ws.text_sha1, "fused": ws.p_fused})])
+    out = sc.drop(columns="fused").merge(m.drop_duplicates("win_id"), on="win_id", how="left")
+    assert out.fused.notna().all(), "old model has no score for some windows"
+    return out
 
 
 def main() -> None:
@@ -266,29 +315,42 @@ def main() -> None:
     ap.add_argument("--old", default="2026.12.3")
     ap.add_argument("--new", default="2026.12.4")
     ap.add_argument("--bench-run", default="offline-2026.12.3")
+    ap.add_argument("--bench-run-new", default="",
+                    help="re-score run of the new calibration when its model or fusion differs")
     a = ap.parse_args()
     cals = {v: json.loads(cal_path(v).read_text()) for v in (a.old, a.new)}
     fo, fn = cals[a.old]["fusion"], cals[a.new]["fusion"]
     mo, mn = cals[a.old]["detectors"]["modernbert"], cals[a.new]["detectors"]["modernbert"]
     same = (fo["detectors"] == fn["detectors"] and np.allclose(fo["coef"], fn["coef"]) and
             np.isclose(fo["intercept"], fn["intercept"]) and np.allclose(mo["coef"], mn["coef"])
-            and np.allclose(mo["scaler"]["mean"], mn["scaler"]["mean"]))
-    if not same:
-        raise SystemExit("fusion maps differ: re-score the benchmarks with the new calibration "
-                         "(pipeline.bench.rescore) and pass its run id")
+            and np.allclose(mo["scaler"]["mean"], mn["scaler"]["mean"])
+            and mo.get("model_sha256") == mn.get("model_sha256"))
+    if not same and not a.bench_run_new:
+        raise SystemExit("fusion maps or weights differ: re-score the benchmarks with the new "
+                         "calibration (pipeline.bench.rescore) and pass --bench-run-new")
     th = {v: thresholds(c) for v, c in cals.items()}
-    benches = load_bench(a.bench_run)
     sc = pd.read_parquet(CALIBRATION / a.new / "scores.parquet")
     if "english" in sc:   # English only (pipeline/lang.py): some theses.fr abstracts are French
         sc = sc[sc.english.astype(bool)]
+    if same:
+        b = load_bench(a.bench_run)
+        benches, scs = {a.old: b, a.new: b}, {a.old: sc, a.new: sc}
+    else:
+        bo, bn = load_bench(a.bench_run), load_bench(a.bench_run_new)
+        for k in bo:   # the same texts on both sides: kept (not leaked, scored) in both runs
+            both = set(bo[k].text_id) & set(bn[k].text_id)
+            bo[k], bn[k] = bo[k][bo[k].text_id.isin(both)], bn[k][bn[k].text_id.isin(both)]
+        benches = {a.old: bo, a.new: bn}
+        scs = {a.old: old_model_scores(sc, cals[a.old], a.old), a.new: sc}
     dom = detectrl_domain.domains(SSD / "bench_cache")
     res = {"old": a.old, "new": a.new, "bench_run": a.bench_run,
+           "bench_run_new": a.bench_run_new or a.bench_run, "same_model": bool(same),
            "thresholds": {v: {str(k): t for k, t in x.items()} for v, x in th.items()},
            "detectrl_unknown": int(dom.domain.eq("").sum()),
-           "bench": {v: bench_rows(benches, th[v]) for v in th},
-           "bench_nonacademic": {v: bench_nonacademic(benches, th[v]) for v in th},
-           "ours": {v: ours_rows(sc, th[v]) for v in th},
-           "ours_nonacademic": {v: ours_nonacademic(sc, th[v]) for v in th}}
+           "bench": {v: bench_rows(benches[v], th[v]) for v in th},
+           "bench_nonacademic": {v: bench_nonacademic(benches[v], th[v]) for v in th},
+           "ours": {v: ours_rows(scs[v], th[v]) for v in th},
+           "ours_nonacademic": {v: ours_nonacademic(scs[v], th[v]) for v in th}}
     stem = REPORTS / f"academic_{a.old}_vs_{a.new}"
     Path(f"{stem}.json").write_text(json.dumps(res, indent=1))
     Path(f"{stem}.md").write_text(markdown(res))

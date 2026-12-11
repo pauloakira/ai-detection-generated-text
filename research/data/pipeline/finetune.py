@@ -51,8 +51,19 @@ def export(out: Path | None = None) -> Path:
     from .paths import DATASETS, WINDOWS
 
     win = pd.read_parquet(WINDOWS / "windows.parquet",
-                          columns=["win_id", "group_id", "split", "label", "source", "text"])
+                          columns=["win_id", "group_id", "split", "label", "source", "text",
+                                   "year"])
+    from .lang import is_english
     tr = win[win.split == "train"].copy()
+    eng = tr.text.map(is_english)
+    print(f"[finetune] export: dropping {int((~eng).sum())} non-English train windows", flush=True)
+    tr = tr[eng]
+    # human text dated 2022 or later could already be LLM-assisted; undated public-benchmark
+    # humans (RAID, MAGE: collected before 2022) are kept
+    late = (tr.label == 0) & (tr.year >= 2022)
+    print(f"[finetune] export: dropping {int(late.sum())} human train windows dated 2022+",
+          flush=True)
+    tr = tr[~late]
     tr["role"] = tr.group_id.map(ft_role)
     rng = np.random.default_rng(SEED)
     fuse_idx = tr.index[tr.role == "fuse"].to_numpy()
@@ -182,7 +193,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("export")
+    e = sub.add_parser("export")
+    e.add_argument("--dir", default="finetune", help="folder under DATASETS (finetune2: second run)")
     t = sub.add_parser("train")
     t.add_argument("--data", type=Path, required=True)
     t.add_argument("--out", type=Path, required=True)
@@ -192,6 +204,7 @@ if __name__ == "__main__":
     t.add_argument("--max-steps", type=int)
     a = ap.parse_args()
     if a.cmd == "export":
-        export()
+        from .paths import DATASETS
+        export(DATASETS / a.dir / "ft_data.parquet")
     else:
         train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps)

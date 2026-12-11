@@ -296,3 +296,10 @@ new thresholds give almost no false positives.
 non-academic human rows as the price. No model is run. Results and discussion:
 `docs/research-data_calibration.md` §10; full tables in
 `research/data/reports/academic_2026.12.3_vs_2026.12.4.md`.
+
+The second fine-tune (`2026.12.5`, staging only) has different weights. Its benchmark logits
+were scored on Modal for the academic subsets only (`modal_logits --scope`, 38,649 windows),
+then re-scored offline (`rescore --logits-dir`) with a leak index that includes the new
+training windows. The report compares the two models on the texts kept by both runs:
+`research/data/reports/academic_2026.12.4_vs_2026.12.5.md`; discussion in
+`docs/research-data_calibration.md` §11.
