@@ -61,6 +61,8 @@ def repo_for(which: str) -> str:
 def _device():
     import torch
 
+    if torch.cuda.is_available():          # Modal (pipeline.features_modal); as bench.score
+        return "cuda", torch.float16
     if torch.backends.mps.is_available():
         return "mps", torch.float16
     return "cpu", torch.float32

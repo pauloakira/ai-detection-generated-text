@@ -56,7 +56,9 @@ def score_shard(which: str, shard: int, has_model: bool) -> dict:
     from pipeline import features
     importlib.reload(features)
     t0 = time.time()
-    features.run(which, batch_tokens=4096 if which == "gpt2" else 32768)
+    import torch
+    assert torch.cuda.is_available(), "no GPU in the container"
+    features.run(which, batch_tokens=8192 if which == "gpt2" else 32768)
     out = Path(f"/vol/out/{which}")
     out.mkdir(parents=True, exist_ok=True)
     for i, p in enumerate(sorted((root / "features" / which).glob("part-*.parquet"))):
