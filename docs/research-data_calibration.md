@@ -45,6 +45,15 @@ checksums, counts): [`research/data/manifests/provenance.json`](../research/data
 > On academic text TPR rises at both points and human FPR holds the promise except on short
 > passages and polished or paraphrased human text (§10.3); on
 > webtext and SEO it does not hold (§10.4). 2026.12.0, 2026.12.2 and 2026.12.3 stay as fallbacks.
+>
+> **Calibration `2026.12.5` (2026-12-11, staging only, §11).** A second ModernBERT fine-tune on
+> English academic text, with new dated human papers (all ≤ 2021) and 2,714 new generations:
+> sections, thorough rewrites, paraphrases, back-translations, and lightly polished human
+> paragraphs labelled human. On our own held-out academic sets it gains a lot (rewrites
+> 37.5 % → 59.6 % TPR at 1 %). **On the independent benchmarks it is slightly worse almost
+> everywhere** (DetectRL arXiv TPR at 1 % 61.8 % → 57.0 %; back-translated 10.3 % → 2.8 %;
+> LLM-polished human FPR at 1 % 6.2 % → 14.6 %). Not published; 2026.12.4 stays the
+> recommended version.
 
 ---
 
@@ -771,3 +780,159 @@ The user approved publishing ("1. Agree", in reply to "Publish 2026.12.4? I reco
 | Backend loader on `main` (`8ff1ff6`), `CALIBRATION_VERSION` unset | sees 2026.12.0, .2, .3, .4; selects **2026.12.4**, calibrated, fusion `modernbert`, thresholds 0.9855 / 0.9566, no missing detectors |
 
 To roll back, set `CALIBRATION_VERSION=2026.12.3`.
+
+---
+
+## 11. Second fine-tune for academic text (`2026.12.5`, staging only)
+
+The user approved the run and its caps: 350,000 Poe points and $3 on Modal. They chose the
+human label for lightly polished human text. They also asked for human text dated before LLM
+writing tools, with a solid share from 2010 or earlier, and for English only. The weights and
+the calibration are in staging only: `<SSD>/datasets/staging_models/modernbert-ft-20261210/`
+and `<SSD>/datasets/staging_calibration/2026.12.5/`. Nothing was copied to `<SSD>/models/` or
+`<SSD>/calibration/`.
+
+### 11.1 Data added
+
+**Dated human papers (`pes2o_x`).** 1,500 peS2o papers not yet in the corpus, `created` ≤
+2021-12-31, ≥ 1,500 words, English, stratified by year: ≤ 2000: 250, 2001–10: 350, 2011–15:
+350, 2016–21: 550. Up to 4 windows each. 7 papers overlapped an academic benchmark text and
+were dropped (`pipeline.academic2 leakcheck`).
+
+**Generations (`acad2`), Poe, 2026-12-10.** The sources were 110–300-word paragraphs from those
+papers and from the dated theses.fr abstracts already in the corpus (title and abstract
+skipped). Training generators: Claude Haiku 5.5, Gemini 3.8 Flash, GPT-5.4 mini,
+Qwen3.8 Flash, Claude Sonnet 5.5 and GPT-5.4. Grok-4.3 is held out and writes only for
+test-split or unseen-field papers. Each generated text joins its source paper's group, so it
+lands in the same split.
+
+| Kind | Label | Kept | What |
+|---|---|---|---|
+| polish | **human** (`llm_polish_light`) | 806 | grammar and fluency only; word overlap with the original median 0.93 (min 0.65); 0 dropped as too heavy (< 0.6) |
+| rewrite | AI (`llm_rewrite`) | 410 | thorough rewrite of a human paragraph |
+| paraphrase | AI (`llm_paraphrase`) | 508 | paraphrase of an existing AI text |
+| back-translation | AI (`back_translation`) | 403 | English → Portuguese or German → English, two calls |
+| section | AI | 467 + 120 Grok | section written from a title and outline, 80–550 words |
+| original | human | 800 (516 already in the corpus as theses.fr) | the unedited source paragraphs |
+
+2,715 calls; 2,714 kept, 1 dropped as non-English. 11 calls failed (`finish_reason=length`).
+**Poe metered: 340,845 points** (860,445 → 519,600; internal stop at 340,000, hard cap
+350,000). The pilot measured about 137 points per task, against 74 assumed, so the section
+kind ran last and got 467 of the 1,395 planned.
+
+**Training rules for this run.** These are new flags; the earlier calibrations are unchanged.
+- Non-English train windows are dropped (39, including the French theses.fr windows).
+- Human train windows dated 2022 or later are dropped: 664 peS2o windows from January to
+  October 2022.
+- Undated benchmark humans (RAID, MAGE, collected before 2022) are kept.
+
+The fine-tune trained on 20,202 windows (previous run: 17,878).
+
+**Year distribution, human academic windows (whole corpus after the rebuild):**
+
+| Source | undated | ≤ 2000 | 2001–05 | 2006–10 | 2011–15 | 2016–19 | 2020–21 | 2022 |
+|---|---|---|---|---|---|---|---|---|
+| peS2o (first batch) | – | 192 | 208 | 576 | 2,876 | 5,004 | 5,340 | 1,804 |
+| peS2o_x (new) | – | 996 | 320 | 1,072 | 1,400 | 1,092 | 1,092 | – |
+| acad2 humans (polished + originals) | – | 148 | 63 | 221 | 287 | 222 | 148 | – |
+| theses.fr | – | 360 | 227 | 585 | 938 | 787 | 353 | – |
+| RAID / MAGE / DetectRL-X | 5,399 / 3,158 / 2,600 | – | – | – | – | – | – | – |
+
+Sources without dates: RAID, MAGE and DetectRL-X human texts. In the fine-tune's training
+humans, 2,130 windows are dated 2010 or earlier, 8,006 are dated 2011–21 and 1,891 are
+undated (RAID, MAGE).
+
+### 11.2 Model and thresholds
+
+One L4 on Modal: 902 s, 1,264 steps, the same recipe as §8. Monitor AUROC went from 0.820
+(base) to 0.9986. The fusion is ModernBERT-only: coef 8.995, intercept −4.440. The thresholds
+are academic-scope, with the same rule as §10.1; the new pools are `academic:acad2` and
+`academic:pes2o_x`.
+
+| Point | 2026.12.4 | 2026.12.5 | Test TPR | Test specificity |
+|---|---|---|---|---|
+| 1 % | 0.98554 | 0.98848 | 87.8 % → 88.4 % | 99.89 % → 99.88 % |
+| 5 % | 0.95660 | 0.97826 | 95.3 % → 95.1 % | 99.05 % → 99.47 % |
+
+The 5 % point is still set by the RAID abstracts pool (4.87 % on calib).
+
+### 11.3 Results (full tables: [`academic_2026.12.4_vs_2026.12.5.md`](../research/data/reports/academic_2026.12.4_vs_2026.12.5.md))
+
+Benchmarks were re-scored with the new weights on the academic subsets only. Each side keeps
+only the texts that are clean under its own leak index and scored on both sides.
+
+**Better:**
+- Our held-out academic sets, at the 1 % point:
+  - thorough rewrites of human paragraphs: 37.5 % → 59.6 % TPR;
+  - back-translated: 74.9 % → 87.1 %;
+  - paraphrased AI: 85.6 % → 92.1 %;
+  - generated sections: 82.0 % → 92.7 % (seen generators) and 88.2 % → 94.4 % (held-out
+    Grok-4.3);
+  - unseen academic domain: 88.9 % → 95.7 %.
+- Lightly polished human paragraphs (ours, 242 windows): FPR 0.0 % → 0.4 % at 1 % and
+  2.1 % → 1.7 % at 5 %. Both are within the promise.
+- Human FPR on the benchmarks mostly falls, for example:
+  - RAID abstracts: 0.6 → 0.4 % at the 1 % point and 4.8 → 4.1 % at the 5 % point;
+  - MAGE SciGen: 4.0 → 2.5 % at 5 %.
+- The non-academic price falls as well (webtext 12.5 → 9.2 % at 1 %), although that is out of
+  scope.
+
+**Worse (independent benchmarks):**
+
+| Set | 2026.12.4 → 2026.12.5 |
+|---|---|
+| DetectRL arXiv, all AI | AUROC 0.953 → 0.948; TPR @1 % 61.8 → 57.0 %; @5 % 77.4 → 73.4 % |
+| RAID abstracts, all AI | AUROC 0.985 → 0.982; TPR @1 % 84.6 → 82.7 % |
+| **Back-translated AI** (DetectRL arXiv) | AUROC 0.754 → 0.671; TPR @1 % 10.3 → 2.8 %; @5 % 26.5 → 15.6 % |
+| **LLM-polished human** (DetectRL arXiv, 323) | FPR @1 % 6.2 → 14.6 %; @5 % 25.4 → 31.6 % |
+| Paraphrased human, DIPPER (DetectRL) / LLM paraphrase (RAID) | @1 % 0.8 → 2.0 % / 9.7 → 10.8 %; @5 % 15.5 → 13.5 % / 28.9 → 29.6 % |
+| Claude-instant (DetectRL arXiv) | AUROC 0.876 → 0.883; TPR @1 % 26.7 → 29.3 %; @5 % 48.5 → 46.5 % |
+| Short passages, 0–100 words | DetectRL AUROC 0.931 → 0.905, TPR @5 % 83.3 → 75.7 %; RAID AUROC 0.991 → 0.979; ours: human FPR @1 % 0.8 → 1.6 % (@5 % 10.5 → 5.6 %) |
+| MAGE SciGen / PubMedQA (not independent) | TPR @1 % 79.0 → 73.6 % / 75.5 → 66.0 % (clean GPT-4) |
+| RAID paraphrased / synonym AI | TPR @1 % 75.2 → 70.1 % / 75.1 → 71.8 % |
+
+**Reading.** The new data taught the model our generators' academic style and the attacks we
+produced: in-distribution gains are large. The model did not generalise those gains to
+independent benchmarks. Back-translated AI and LLM-polished human text, the two slices the
+new data targeted, both got worse there. Labelling our light polish as human did not make
+DetectRL's polished humans look human, and they now score higher. A likely reason is a style
+gap: DetectRL's polish prompts differ from ours, and its back-translation uses older systems.
+The higher 5 % threshold explains part of the TPR drop at that point, but not the AUROC drops.
+**Recommendation: keep 2026.12.4 published and do not publish 2026.12.5.** Before any third run,
+match the attacks to the benchmarks' own recipes (prompts and translation systems) and hold
+one benchmark-style attack family out as the test.
+
+### 11.4 Spend
+
+| Item | Metered |
+|---|---|
+| Poe, all generations including the pilot | **340,845 points** (cap 350,000) |
+| Modal, fine-tune (1 × L4, 902 s) | $0.22 |
+| Modal, per-window features (GPT-2 on the 9,234 new windows; new model on all 97,531; old model on the new windows; two runs lost to bugs, fixed: CPU device, wrong copy path) | $0.60 |
+| Modal, benchmark logits (academic subsets, 38,649 windows; one crash-loop at start-up before the fix) | $0.10 |
+| **Modal total** | **$0.91** (cap $3; `modal billing report` at 2026-12-11 01:57 UTC) |
+
+### 11.5 Re-run
+
+```bash
+python -m pipeline.academic2 humans && python -m pipeline.academic2 run --pay --cap 340000
+python -m pipeline.academic2 extract && python -m pipeline.academic2 leakcheck
+python -m pipeline.build                      # back up windows.parquet first
+python -m pipeline.finetune export --dir finetune2
+FT_TIMEOUT_MIN=30 modal run -m pipeline.finetune_modal --mode full --data-dir finetune2 \
+    --dest-dir "<SSD>/datasets/staging_models"
+modal run -m pipeline.features_modal --which gpt2 --only-missing --max-usd 0.25
+modal run -m pipeline.features_modal --which modernbert_ft2 --model-dir <staged weights> --max-usd 0.9
+AIDETECT_FT_MODEL=<staged weights> python -m pipeline.train --version 2026.12.5 \
+    --mb modernbert_ft2 --english-train --ood-calib --fusion-detectors modernbert \
+    --extra-human --no-cascade --threshold-scope academic
+python -m pipeline.bench.leak build --out <SSD>/bench/leak_index_2026.12.5.npz
+modal run -m pipeline.bench.modal_logits --benches detectrl,mage,raid_slice --gpus 2 \
+    --max-usd 1.2 --windows-per-s 100 --scope <SSD>/bench/scope_academic.parquet \
+    --cal 2026.12.5 --cal-dir <staged calibration> --model-dir <staged weights> --out /window_logits_ft2
+python -m pipeline.bench.rescore --calibration-dir <staged calibration> \
+    --leak-index <SSD>/bench/leak_index_2026.12.5.npz --logits-dir <SSD>/bench/window_logits_ft2 \
+    --run-id offline-2026.12.5
+python -m pipeline.bench.academic --old 2026.12.4 --new 2026.12.5 \
+    --bench-run offline-2026.12.3 --bench-run-new offline-2026.12.5
+```

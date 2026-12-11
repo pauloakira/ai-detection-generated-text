@@ -279,7 +279,12 @@ def markdown(res: dict) -> str:
           "human-attack files stay mostly unknown and are not in the arXiv subset "
           f"({res['detectrl_unknown']} DetectRL rows unknown in all).",
           "- MAGE is not independent of the base ModernBERT (trained on MAGE).",
-          "- Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x).",
+          ("- Leak exclusions use the 2026.12.3 leak index (train, calib, calib_ood, calib_x)."
+           if res.get("same_model", True) else
+           "- Leak exclusions: a text is kept only if it is clean under both runs' leak indexes "
+           "(2026.12.3 index for the old run, the rebuilt index with the second fine-tune's "
+           "windows for the new run) and scored in both. The new model was scored on the "
+           "academic subsets only, so the benchmarks' non-academic humans are not measured."),
           "- English only: windows that pipeline/lang.py finds not to be English (51 theses.fr "
           "windows in French) are left out of our held-out sets and of threshold choice.",
           "- The thesis and the AI notes PDF were not read or scored."]
