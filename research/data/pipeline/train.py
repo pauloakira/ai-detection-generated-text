@@ -162,7 +162,8 @@ def main() -> None:
                          "windows only (calib academic + calib_ood academic); informal, "
                          "webtext, SEO, news, novel and wiki are left out of threshold choice")
     ap.add_argument("--english-train", action="store_true",
-                    help="fit only on English train windows (pipeline/lang.py)")
+                    help="fit only on English train windows (pipeline/lang.py), without human "
+                         "windows dated 2022 or later")
     ap.add_argument("--no-cascade", action="store_true",
                     help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
@@ -172,7 +173,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     df = load_table(a.mb)
-    tr = df[(df.split == "train") & (df.english if a.english_train else True)]
+    tr = df[df.split == "train"]
+    if a.english_train:   # second fine-tune's rules: English only, no human text dated 2022+
+        tr = tr[tr.english & ~((tr.label == 0) & (tr.year >= 2022))]
     print(f"[train] train windows: {len(tr)} ({tr.label.mean():.2f} AI)", flush=True)
 
     # ---- out-of-fold detector scores for the fusion -------------------------------------
