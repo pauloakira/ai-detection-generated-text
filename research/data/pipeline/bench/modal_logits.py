@@ -43,16 +43,24 @@ def _run() -> dict:
 
 @app.function(image=image, cpu=2, memory=8192, timeout=15 * 60, retries=0,
               volumes={str(ROOT): vol}, max_containers=1)
-def windows_per_text(benches: list[str]) -> dict:
+def windows_per_text(benches: list[str], scoped: bool = False) -> dict:
+    """Windows per unique text, in uix order. scoped: only the texts listed in
+    /vol/assets/scope.parquet (bench, text_sha1); then also returns their uix, since the shard
+    ranges index this list rather than uix."""
     import pandas as pd
 
     vol.reload()
-    out = {}
+    out, uixs = {}, {}
+    sc = pd.read_parquet(ROOT / "assets" / "scope.parquet") if scoped else None
     for b in benches:
-        d = pd.read_parquet(ROOT / "data" / TAG / f"{b}.parquet", columns=["uix", "n_win"])
+        d = pd.read_parquet(ROOT / "data" / TAG / f"{b}.parquet",
+                            columns=["uix", "n_win", "text_sha1"])
+        if scoped:
+            d = d[d.text_sha1.isin(set(sc.text_sha1[sc.bench == b]))]
         u = d.drop_duplicates("uix").sort_values("uix")
         out[b] = [int(x) for x in u.n_win]
-    return out
+        uixs[b] = [int(x) for x in u.uix]
+    return {"n_win": out, "uix": uixs} if scoped else out
 
 
 @app.cls(image=image, gpu="L4", cpu=B.GPU_CPU, memory=B.GPU_MEM_GIB * 1024,
@@ -86,7 +94,10 @@ class LogitScorer:
             return {**base, "skipped": True, "seconds": time.time() - t0, "windows": 0}
         d = pd.read_parquet(ROOT / "data" / TAG / f"{shard['bench']}.parquet",
                             columns=["uix", "text_sha1", "text"])
-        u = d[(d.uix >= shard["start"]) & (d.uix < shard["stop"])].drop_duplicates("uix")
+        if "uixs" in shard:   # scoped run: start/stop index the scoped text list
+            u = d[d.uix.isin(set(shard["uixs"]))].drop_duplicates("uix")
+        else:
+            u = d[(d.uix >= shard["start"]) & (d.uix < shard["stop"])].drop_duplicates("uix")
         u = u.sort_values("uix").reset_index(drop=True)
         w = split_windows(u.text)
         w["text_sha1"] = u.text_sha1.values[w.tix.values]
@@ -106,10 +117,14 @@ class LogitScorer:
 @app.local_entrypoint()
 def main(benches: str = "mage,raid_slice", max_usd: float = 0.0, gpus: int = 4,
          shard_windows: int = 20000, fetch: bool = False, dest: str = "", cal: str = "",
-         cal_dir: str = "", model_dir: str = "", out: str = ""):
+         cal_dir: str = "", model_dir: str = "", out: str = "", windows_per_s: float = 0.0,
+         scope: str = ""):
     """--cal/--cal-dir/--model-dir/--out: score with another calibration's weights (e.g. a
     staged second fine-tune). Uploads that calibration.json and the weights (our own model)
-    to /vol/assets at the path the calibration names, and writes parts under --out."""
+    to /vol/assets at the path the calibration names, and writes parts under --out.
+    --windows-per-s: throughput for the projection and shard timeouts instead of the slow
+    default (the 2026.12.8 ModernBERT-only run measured 108-200, 147 overall, on L4).
+    --scope: parquet of (bench, text_sha1) to score instead of whole benchmarks."""
     global OUT
     if out:
         OUT = out
@@ -120,8 +135,10 @@ def main(benches: str = "mage,raid_slice", max_usd: float = 0.0, gpus: int = 4,
         c = json.loads((Path(cal_dir) / "calibration.json").read_text())
         rel = c["detectors"]["modernbert"]["model"]
         with vol.batch_upload(force=True) as up:
-            up.put_file(str(Path(cal_dir) / "calibration.json"),
-                        f"/assets/calibration/{cal}/calibration.json")
+            # calibration.json + the files it names (classical_tfidf.joblib: our own model);
+            # never scores.parquet
+            for f in ("calibration.json", c["detectors"]["classical_tfidf"]["joblib_path"]):
+                up.put_file(str(Path(cal_dir) / f), f"/assets/calibration/{cal}/{f}")
             for f in Path(model_dir).iterdir():
                 if f.suffix in (".json", ".safetensors"):
                     up.put_file(str(f), f"/assets/{rel}/{f.name}")
@@ -135,10 +152,19 @@ def main(benches: str = "mage,raid_slice", max_usd: float = 0.0, gpus: int = 4,
         raise SystemExit(f"[logits] refused: {e}") from None
     bl = [b.strip() for b in benches.split(",") if b.strip()]
     t0 = time.time()
-    wins = windows_per_text.remote(bl)
+    uixs = None
+    if scope:   # parquet (bench, text_sha1): only hashes leave the machine, the texts are on the volume
+        with vol.batch_upload(force=True) as up:
+            up.put_file(scope, "/assets/scope.parquet")
+        r = windows_per_text.remote(bl, True)
+        wins, uixs = r["n_win"], r["uix"]
+    else:
+        wins = windows_per_text.remote(bl)
     info_usd = (time.time() - t0) * (2 * B.CPU_PRICE + 8 * B.MEM_PRICE)
     try:
-        plan = B.plan_full(wins, SLOW_TIMING, "L4", gpus, max_usd, prep_spent_usd=info_usd,
+        timing = SLOW_TIMING if not windows_per_s else {**SLOW_TIMING,
+                                                        "windows_per_s": windows_per_s}
+        plan = B.plan_full(wins, timing, "L4", gpus, max_usd, prep_spent_usd=info_usd,
                            shard_windows=shard_windows)
     except B.BudgetError as e:
         raise SystemExit(f"[logits] refused: {e}") from None
@@ -148,6 +174,7 @@ def main(benches: str = "mage,raid_slice", max_usd: float = 0.0, gpus: int = 4,
                                    max_containers=plan.gpus, volumes={str(ROOT): vol})
     spend = B.RunningSpend(plan, max_usd, info_usd)
     inputs = [{"bench": s.bench, "index": s.index, "start": s.start, "stop": s.stop}
+              | ({"uixs": uixs[s.bench][s.start:s.stop]} if uixs else {})
               for s in plan.shards]
     seen, remaining, total = set(), len(inputs), 0
     for r in cls().score.map(inputs, order_outputs=False, return_exceptions=True):
