@@ -20,10 +20,11 @@ from pathlib import Path
 
 import modal
 
-from .bench.budget import STARTUP_TIMEOUT_S, gpu_rate
+from .bench.budget import gpu_rate
 
 GPU = "L4"
-SHARD_TIMEOUT_S = 600
+SHARD_TIMEOUT_S = 420      # measured: 25,000 windows in <= 220 s (ModernBERT), 9,234 GPT-2 in 153 s
+STARTUP_TIMEOUT_S = 300
 VOLUME = "aidetect-features-tmp"
 
 app = modal.App("aidetect-features")
@@ -61,10 +62,12 @@ def score_shard(which: str, shard: int, has_model: bool) -> dict:
     features.run(which, batch_tokens=8192 if which == "gpt2" else 32768)
     out = Path(f"/vol/out/{which}")
     out.mkdir(parents=True, exist_ok=True)
-    for i, p in enumerate(sorted((root / "features" / which).glob("part-*.parquet"))):
+    parts = sorted((root / "datasets" / "features" / which).glob("part-*.parquet"))
+    assert parts, "features.run wrote no parts"
+    for i, p in enumerate(parts):
         shutil.copy(p, out / f"shard{shard:03d}-{i:03d}.parquet")
     vol.commit()
-    return {"shard": shard, "seconds": time.time() - t0}
+    return {"shard": shard, "seconds": time.time() - t0, "parts": len(parts)}
 
 
 @app.local_entrypoint()
@@ -107,9 +110,13 @@ def main(which: str, max_usd: float, model_dir: str = "", only_missing: bool = F
     dest = FEATURES / which
     dest.mkdir(parents=True, exist_ok=True)
     k = len(list(dest.glob("part-*.parquet")))
-    for e in sorted(vol.listdir(f"/out/{which}"), key=lambda e: e.path):
+    entries = sorted(vol.listdir(f"/out/{which}"), key=lambda e: e.path)
+    if len(entries) != sum(r["parts"] for r in res):
+        raise SystemExit(f"expected {sum(r['parts'] for r in res)} parts, volume has "
+                         f"{len(entries)}; volume {VOLUME} kept for inspection")
+    for e in entries:
         with open(dest / f"part-{k:04d}.parquet", "wb") as f:
             vol.read_file_into_fileobj(e.path, f)
         k += 1
-    print(f"[features_modal] fetched into {dest}", flush=True)
+    print(f"[features_modal] fetched {len(entries)} parts into {dest}", flush=True)
     modal.Volume.objects.delete(VOLUME, allow_missing=True)
