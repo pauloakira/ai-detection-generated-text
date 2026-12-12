@@ -16,7 +16,10 @@ Data (export):
     test and adversarial windows are not in split == "train" and are never exported.
 
 Training:
-    Starts from GeorgeDrayson/modernbert-ai-detection. Each epoch every ft window appears once;
+    Starts from GeorgeDrayson/modernbert-ai-detection (BASE), or any ModernBERT checkpoint given
+    with --base (pin it with --base-revision). A detector with a single sigmoid output is turned
+    into the two-class head the pipeline and the app expect, with the same scores. --micro-batch
+    splits each batch to fit memory; the gradient is the full batch's. Each epoch every ft window appears once;
     with probability CROP_P it is replaced by a random contiguous crop of 40-200 words (same
     label), so short texts are seen in training. Class-weighted cross-entropy (balanced),
     AdamW lr 2e-5, linear warm-up/decay, bf16 autocast on CUDA/MPS, max 512 tokens.
@@ -100,10 +103,50 @@ def _crop(text: str, rng: np.random.Generator) -> str:
     return " ".join(w[s:s + n])
 
 
-def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float = 2e-5,
-          max_steps: int | None = None, log_every: int = 25) -> dict:
+def two_class_head(model):
+    """Single-logit detector (P(AI) = sigmoid(z)) -> two classes with logit[1] - logit[0] = z, so
+    softmax gives the same P(AI). Two-class models are returned unchanged."""
     import torch
+
+    n = model.config.num_labels
+    if n == 2:
+        return model
+    if n != 1:
+        raise ValueError(f"expected a 1- or 2-class head, got {n} labels")
+    old = model.classifier
+    new = torch.nn.Linear(old.in_features, 2, bias=old.bias is not None,
+                          dtype=old.weight.dtype, device=old.weight.device)
+    half = torch.tensor([[-0.5], [0.5]], dtype=old.weight.dtype, device=old.weight.device)
+    with torch.no_grad():
+        new.weight.copy_(half * old.weight)
+        if old.bias is not None:
+            new.bias.copy_(half[:, 0] * old.bias)
+    model.classifier = new
+    model.num_labels = 2
+    model.config.id2label = {0: "human", 1: "ai"}
+    model.config.label2id = {"human": 0, "ai": 1}
+    model.config.problem_type = "single_label_classification"
+    return model
+
+
+def batch_backward(forward, texts: list[str], y, cw, micro: int) -> float:
+    """Backward pass of the class-weighted mean loss of a batch, `micro` texts at a time.
+    Dividing by the whole batch's weight makes the accumulated gradient equal the full one."""
     import torch.nn.functional as F
+
+    total_w, loss_sum = cw[y].sum(), 0.0
+    for i in range(0, len(texts), micro):
+        loss = F.cross_entropy(forward(texts[i:i + micro]).float(), y[i:i + micro], weight=cw,
+                               reduction="sum") / total_w
+        loss.backward()
+        loss_sum += loss.item()
+    return loss_sum
+
+
+def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float = 2e-5,
+          max_steps: int | None = None, log_every: int = 25, base: str = BASE,
+          base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06) -> dict:
+    import torch
     from sklearn.metrics import roc_auc_score
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                               get_linear_schedule_with_warmup)
@@ -113,12 +156,14 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     dev, amp = _device()
     df = pd.read_parquet(data)
     ft, mon = df[df.role == "ft"].reset_index(drop=True), df[df.role == "monitor"]
-    tok = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModelForSequenceClassification.from_pretrained(BASE, dtype=torch.float32).to(dev)
+    tok = AutoTokenizer.from_pretrained(base, revision=base_revision)
+    model = two_class_head(AutoModelForSequenceClassification.from_pretrained(
+        base, revision=base_revision, dtype=torch.float32)).to(dev)
+    micro = micro_batch or batch
     steps_per_epoch = math.ceil(len(ft) / batch)
     total = max_steps or int(round(epochs * steps_per_epoch))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
-    sched = get_linear_schedule_with_warmup(opt, int(0.06 * total), total)
+    sched = get_linear_schedule_with_warmup(opt, int(warmup * total), total)
     pos = ft.label.mean()
     cw = torch.tensor([0.5 / (1 - pos), 0.5 / pos], dtype=torch.float32, device=dev)
 
@@ -141,7 +186,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
 
     log = {"device": dev, "amp": str(amp), "n_ft": int(len(ft)), "batch": batch, "lr": lr,
            "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
-           "crop_words": CROP_WORDS, "base": BASE, "history": []}
+           "crop_words": CROP_WORDS, "base": base, "base_revision": base_revision or "",
+           "micro_batch": micro, "warmup": warmup, "history": []}
     if not max_steps:
         log["history"].append({"step": 0, **evaluate()})
         print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
@@ -156,13 +202,15 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
             texts = [_crop(t, rng) if rng.random() < CROP_P else t
                      for t in ft.text.values[idx]]
             y = torch.tensor(ft.label.values[idx], dtype=torch.long, device=dev)
-            with torch.autocast(dev, dtype=amp, enabled=amp is not None):
-                lg = model(**enc(texts)).logits
-            loss = F.cross_entropy(lg.float(), y, weight=cw)
-            loss.backward()
+
+            def forward(part):
+                with torch.autocast(dev, dtype=amp, enabled=amp is not None):
+                    return model(**enc(part)).logits
+
+            loss = batch_backward(forward, texts, y, cw, micro)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
-            step += 1; seen += len(idx); run_loss += loss.item()
+            step += 1; seen += len(idx); run_loss += loss
             if step % log_every == 0 or step == total:
                 if dev == "cuda":
                     torch.cuda.synchronize()
@@ -202,9 +250,14 @@ if __name__ == "__main__":
     t.add_argument("--batch", type=int, default=32)
     t.add_argument("--lr", type=float, default=2e-5)
     t.add_argument("--max-steps", type=int)
+    t.add_argument("--base", default=BASE)
+    t.add_argument("--base-revision")
+    t.add_argument("--micro-batch", type=int, default=0, help="0 = the whole batch at once")
+    t.add_argument("--warmup", type=float, default=0.06)
     a = ap.parse_args()
     if a.cmd == "export":
         from .paths import DATASETS
         export(DATASETS / a.dir / "ft_data.parquet")
     else:
-        train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps)
+        train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps, base=a.base,
+              base_revision=a.base_revision, micro_batch=a.micro_batch, warmup=a.warmup)

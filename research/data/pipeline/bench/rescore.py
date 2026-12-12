@@ -48,6 +48,9 @@ def main() -> None:
     ap.add_argument("--run-id", default="")
     ap.add_argument("--logits-dir", type=Path, default=LOGITS,
                     help="per-window logits (default: the 2026.12.2 weights' logits)")
+    ap.add_argument("--meta-run", default="",
+                    help="take text ids, labels and leak flags from this earlier run of the same "
+                         "benchmarks instead of re-reading the texts (light; same leak index)")
     a = ap.parse_args()
     cal = json.loads((a.calibration_dir / "calibration.json").read_text())
     run_id = a.run_id or f"offline-{cal['version']}"
@@ -63,9 +66,16 @@ def main() -> None:
             columns={"p_fused": "fused"})
         per["fused_max"] = g.p_fused.max()
         per["n_windows"] = g.size()
-        d = run.prepare(bench, SSD / "bench_cache", None, a.leak_index)
-        d["n_words"] = d.text.map(lambda t: len(normalise(t).split()))
-        d = d.drop(columns="text").merge(per, left_on="text_sha1", right_index=True, how="left")
+        if a.meta_run:
+            d = pd.read_parquet(run.run_dir_default(a.meta_run) / "scores" / bench)
+            d = d[["bench", "text_id", "label", "generator", "domain", "attack", "subset",
+                   "bench_split", "text_sha1", "leak_exact", "leak_near", "leak_split",
+                   "n_words"]]
+        else:
+            d = run.prepare(bench, SSD / "bench_cache", None, a.leak_index)
+            d["n_words"] = d.text.map(lambda t: len(normalise(t).split()))
+            d = d.drop(columns="text")
+        d = d.merge(per, left_on="text_sha1", right_index=True, how="left")
         d["p_lm_features_gpt2"] = np.nan
         d["p_classical_tfidf"] = np.nan
         d["done"] = True

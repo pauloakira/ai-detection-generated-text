@@ -2758,5 +2758,6 @@
     "fpr@0.05": 0.00996168582375479
    }
   }
- }
+ },
+ "correction_2026-12-12": "ours_nonacademic rows drlx:* and 'new genres' are invalid for 2026.12.5 (logits from the 2026.12.4 model)"
 }

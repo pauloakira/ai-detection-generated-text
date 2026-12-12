@@ -48,8 +48,8 @@ Fine-tuned ModernBERT (`2026.12.1`, docs §8). The GPU run is billed to the Moda
 
 ```bash
 python -m pipeline.finetune export               # train-split windows -> <SSD>/datasets/finetune/ (17 MB)
-FT_GPU=L4 modal run -m pipeline.finetune_modal --mode timing   # 60 steps, ~1 min
-FT_GPU=L4 modal run -m pipeline.finetune_modal --mode full     # 2 epochs, ~14 min -> <SSD>/models/modernbert-ft-<date>/
+FT_GPU=L4 modal run -m pipeline.finetune_modal --mode timing --max-usd 0.5   # 60 steps, ~1 min
+FT_TIMEOUT_MIN=30 modal run -m pipeline.finetune_modal --mode full --max-usd 0.7   # 2 epochs, ~14 min -> <SSD>/datasets/staging_models/
 python -m pipeline.features modernbert_ft        # re-score every window locally (~33 min, resumable)
 python -m pipeline.train --version 2026.12.1 --mb modernbert_ft
 python -m pipeline.train --version 2026.12.2 --mb modernbert_ft --ood-calib   # thresholds also held on half the unseen-domain humans (docs §8.7)
@@ -94,6 +94,7 @@ python -m unittest tests.test_bench                              # unit tests (n
 | `pipeline/diagnose.py` | Score an external document's windows read-only (scratch output only) |
 | `pipeline/publish.py` | Copy a validated version to the folder the app loads |
 | `pipeline/finetune.py` | ModernBERT fine-tune (export, train; plain PyTorch on CUDA/MPS/CPU) |
+| `pipeline/local_speed.py` | Light speed and memory test of ModernBERT base vs large on this Mac (random weights, no download) |
 | `pipeline/finetune_modal.py` | Runs `finetune.train` on one Modal GPU (timeout, no retries, temporary volume deleted) |
 | `pipeline/bands.py` | Length-band operating points and the fine-tune success criteria |
 | `pipeline/splits.py` | Document-level split rules (train / calib / test / unseen_domain / unseen_gen / adversarial) |

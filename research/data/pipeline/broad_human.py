@@ -69,6 +69,7 @@ def main() -> None:
           f"{w.groupby(['role', 'domain']).size().to_dict()}", flush=True)
     feats = ModelFeatures(Calibration(PUBLISHED / a.calibration), SSD, gpt2=False)
     w["logit"] = feats(w.text.tolist())["logit"].values
+    w["mb_sha256"] = feats.mb_source["sha256"] or ""   # whose logits these are (see train.py)
     h = np.array([heuristic(t) for t in w.text.values])
     w["heuristic"], w["heuristic_weight"] = h[:, 0], h[:, 1]
     w["label"], w["source"], w["attack"] = 0, "detectrl_x", "none"
