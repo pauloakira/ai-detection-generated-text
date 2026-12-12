@@ -874,8 +874,10 @@ only the texts that are clean under its own leak index and scored on both sides.
 - Human FPR on the benchmarks mostly falls, for example:
   - RAID abstracts: 0.6 → 0.4 % at the 1 % point and 4.8 → 4.1 % at the 5 % point;
   - MAGE SciGen: 4.0 → 2.5 % at 5 %.
-- The non-academic price falls as well (webtext 12.5 → 9.2 % at 1 %), although that is out of
-  scope.
+- **Corrected 2026-12-12:** this list first said that the non-academic price falls too (webtext
+  12.5 → 9.2 %). That was wrong. The extra human windows (DetectRL-X news, novel, SEO, webtext,
+  wiki) still carried the 2026.12.4 model's scores, so that price is **unmeasured** for
+  2026.12.5. Thresholds and academic results do not use those windows.
 
 **Worse (independent benchmarks):**
 
@@ -919,7 +921,7 @@ python -m pipeline.academic2 humans && python -m pipeline.academic2 run --pay --
 python -m pipeline.academic2 extract && python -m pipeline.academic2 leakcheck
 python -m pipeline.build                      # back up windows.parquet first
 python -m pipeline.finetune export --dir finetune2
-FT_TIMEOUT_MIN=30 modal run -m pipeline.finetune_modal --mode full --data-dir finetune2 \
+FT_TIMEOUT_MIN=30 modal run -m pipeline.finetune_modal --mode full --max-usd 0.7 --data-dir finetune2 \
     --dest-dir "<SSD>/datasets/staging_models"
 modal run -m pipeline.features_modal --which gpt2 --only-missing --max-usd 0.25
 modal run -m pipeline.features_modal --which modernbert_ft2 --model-dir <staged weights> --max-usd 0.9
@@ -936,3 +938,139 @@ python -m pipeline.bench.rescore --calibration-dir <staged calibration> \
 python -m pipeline.bench.academic --old 2026.12.4 --new 2026.12.5 \
     --bench-run offline-2026.12.3 --bench-run-new offline-2026.12.5
 ```
+
+---
+
+## 12. Plan: a larger base model (ModernBERT-large; not run, needs a spend cap)
+
+Step one of the user's roadmap. 2026.12.4 stays live and is the model to beat. English academic
+text only; weights and calibration go to staging.
+
+### 12.1 Starting weights
+
+The live model did not start from a plain language model. Its starting checkpoint was already an
+AI detector (`GeorgeDrayson/modernbert-ai-detection`, trained on MAGE). Drayson published no
+large version. Candidates read on the Hub on 2026-12-12:
+
+| Checkpoint | Licence | Trained on | Verdict |
+|---|---|---|---|
+| **`ShantanuT01/vanguard-ai-text-detector`** (`823061be`) | MIT | ≈ 1.1 M texts: DACTYL 2.0, LLMTrace, MAGA-Bench. Second place at PAN-CLEF 2026 | **Pick** |
+| `answerdotai/ModernBERT-large` (`45bb4654`) | Apache-2.0 | plain language model | Control, if the budget allows |
+| `Coldstack/coldvoice-check-large-v1.1` | Apache-2.0 | training data not described; days old | No |
+| `DrRiceIO7/Slop-Detector-v1`, `mild-rgb/eli5-human-vs-ai-detector` | Apache-2.0 | 4,579 "slop" scores; ELI5 answers only, blind to older models by its own card | No |
+| `desklib/ai-text-detector-v1.01` | MIT | RAID, DeBERTa-v3-large | No: other architecture, and RAID would stop being a test |
+
+Why Vanguard: its authors excluded DetectRL from training and report AUROC 0.937 on it, and
+neither RAID nor MAGE is named as a training set. Its data includes academic text (LLMTrace paper
+abstracts, MAGA-Bench S2ORC).
+
+Risks:
+- **The comparison is not size alone.** Size and earlier detector training both change. Only the
+  plain-large control separates them, and not fully, since the live model had a MAGE stage that
+  plain large lacks.
+- **Some of its human training texts are in our benchmarks** (checked 2026-12-12, section 12.6).
+  They must be left out of every comparison.
+- It has one sigmoid output. `finetune.two_class_head` turns that into the two-class head the app
+  expects, with identical scores (tested).
+
+### 12.2 Data and recipe
+
+**Data: the first set** (`datasets/finetune`, 17,878 windows, behind the live model). The second
+set made the base model worse on the independent benchmarks, so using it would hide what size does.
+Calibrate on the live model's own window table (`--windows-file windows_2026.12.4.parquet`).
+
+| Setting | Live model | Large | Why |
+|---|---|---|---|
+| Learning rate | 2e-5 | 1e-5 | larger, already-trained detector; less forgetting |
+| Batch | 32 | 32, as 4 micro-batches of 8 | batch 32 peaked at 12.6 GB for base; large would need ≈ 33 GB (estimate) and an L4 has 24 |
+| Warm-up | 6 % | 10 % | gentler start |
+| Epochs, crops, 512 tokens, class weights | 2, 0.5, … | same | one change at a time |
+
+### 12.3 Cost
+
+Basis: metered base-model jobs × 3.1 (large needs 3.0 × the arithmetic per token; the Mac measured
+2.5 ×). The timing run replaces this estimate before the full run starts.
+
+| Job | Expected | Worst case the guard allows |
+|---|---|---|
+| Timing run, 60 steps | $0.07 | $0.30 |
+| Fine-tune, 1,118 steps, ≈ 45 min on an L4 | $0.60 | $1.32 |
+| Score 110,825 windows for the calibration (13,294 extra human windows included) | $0.67 | $2.88 |
+| Academic benchmark subsets, 38,740 windows | $0.27 | $1.75 |
+| **Total, academic scoring** | **≈ $1.60** | jobs run one at a time |
+| Full benchmarks instead (≈ 230,000 windows) | + $1.30 | $5.27 for that job |
+| Plain-large control (fine-tune, calibration, academic scoring) | + $1.55 | |
+
+A job starts only if metered spend + its worst case fits the cap. That needs about $3.55 before the
+calibration scoring, so the caps below are higher than the expected spend:
+
+- **$4: Vanguard start, academic scoring (recommended).** No Poe points.
+- $6: the same plus the plain-large control.
+- $7: Vanguard start with full benchmark scoring.
+
+### 12.4 Speed and memory on the user's Mac
+
+Measured on the M3 Max with `python -m pipeline.local_speed` (128 windows of 512 tokens, fp16 on
+MPS, batch 8 as in the app; CPU: 16 windows). Random weights, since speed depends on the
+architecture only; repeat once with the real weights (`--model-dir`) before any publication.
+
+| | Base (live) | Large | Ratio |
+|---|---|---|---|
+| MPS, per window | 23.5 ms | 58.2 ms | 2.5 × |
+| CPU, per window | 72 ms | 189 ms | 2.6 × |
+| Peak process memory, MPS / CPU | 1.3 / 1.8 GB | 1.8 / 3.1 GB | |
+| Weights on disk, fp32 | 0.6 GB | 1.6 GB | 2.6 × |
+| 60,000-word thesis (≈ 172 windows), model time only | ≈ 4 s | ≈ 10 s | |
+
+An 8 GB laptop and a Mac without this GPU are **unmeasured**.
+
+### 12.5 What counts as better
+
+Fixed before the run. On the independent academic subsets (RAID abstracts, DetectRL arXiv),
+against 2026.12.4 (AUROC 0.985 and 0.953; TPR at 1 % 84.6 % and 61.8 %):
+
+1. AUROC and TPR at the 1 % point are no lower on either set, and higher on at least one.
+2. LLM-polished human text is flagged no more often than now (6.2 % at 1 %).
+3. Human FPR stays within the promise (1 % / 5 %) on clean academic text.
+
+If any of these fails, 2026.12.4 stays live. Publishing is the user's decision either way.
+
+### 12.6 Overlap check of the pick (2026-12-12, before any training)
+
+`pipeline.bench.pretrain_overlap` compared the public training sets named for Vanguard (DACTYL,
+LLMTrace English, MAGA; all splits) with our unattacked benchmark texts and our human
+calibration windows. It ran in Modal CPU containers, $0.03 metered.
+
+| Set | Human texts also in the training sets | AI texts |
+|---|---|---|
+| RAID abstracts (decides) | 84 of 517 (16 %) | 0 of 20,694 |
+| DetectRL arXiv (decides) | 75 of 2,555 unique (3 %) | 0 of 6,532 |
+| MAGE SciGen (not independent anyway) | 151 of 2,524 | 56 of 2,239 |
+| MAGE PubMedQA | 0 of 200 | 0 of 600 |
+| Our academic human windows: calibration | 127 of 5,530 (2.3 %) | not checked |
+| Our academic human windows: test | 144 of 6,437 (2.2 %) | not checked |
+
+The RAID and DetectRL matches are human abstracts labelled human in those sets. A model that has
+seen them would give them low scores, which flatters its false-alarm rate and AUROC.
+
+Leaving those texts out barely moves the live model, so the test stays usable. 2026.12.4 on the
+reduced sets: RAID abstracts AUROC 0.985, TPR at 1 % 84.6 %, human FPR 0.5 % (433 humans);
+DetectRL arXiv 0.953, 61.8 %, 0.0 % (7,296 human rows).
+
+Limits: DACTYL 2.0 is not public and the exact subsets used are not stated, so a text we did not
+find may still have been used. The check finds copies, not rewritten versions, and it did not look
+at attacked benchmark texts.
+
+### 12.7 Two runs on reduced sets (rules fixed before any training)
+
+- Every matched text (`manifests/pretrain_overlap_excluded.csv`, hashes only) is left out of the
+  benchmarks, the calibration windows and the fine-tune set, for both large models and for the
+  2026.12.4 baseline. Fine-tune set: 17,680 windows (was 17,878). Window table: 87,447 (was 88,297).
+- Vanguard start and plain ModernBERT-large start get the same data and recipe.
+- The success rule is the one in 12.5, read on the reduced sets.
+- **Narrow win = unproven.** A gain over 2026.12.4 counts only if the paired bootstrap 95 %
+  interval of the difference excludes zero, and it is at least 0.005 AUROC or 3 points of TPR at
+  the 1 % point. Because of possible unseen overlap, a Vanguard gain that the control does not
+  share in direction is reported as unproven too.
+- 2026.12.4 is judged with its published thresholds. The same weights recalibrated on the reduced
+  windows (`2026.12.4-reduced`) are shown beside it.
