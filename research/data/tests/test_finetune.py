@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from pipeline.finetune import batch_backward, param_groups, pull_to_start, two_class_head
+from pipeline.finetune import add_noise, batch_backward, param_groups, pull_to_start, two_class_head
 from pipeline.train import XH_LEGACY_SHA, extra_human_logits
 
 
@@ -106,6 +106,17 @@ class TestStayClose(unittest.TestCase):
         opt = torch.optim.AdamW([p], lr=0.1)
         pull_to_start(opt, {p: torch.tensor([0.0])}, 5.0)
         torch.testing.assert_close(p.data, torch.tensor([1.0]))
+
+
+class TestNoise(unittest.TestCase):
+    def test_edits_are_light_and_reproducible(self):
+        t = " ".join(f"sentence{i} contains several ordinary words" for i in range(40))
+        got = [add_noise(t, np.random.default_rng(s)) for s in range(20)]
+        self.assertEqual(got[3], add_noise(t, np.random.default_rng(3)))
+        for g in got:
+            self.assertNotEqual(g, t)
+            self.assertLess(abs(len(g.split()) - 200), 35)
+            self.assertGreater(len(set(g.split()) & set(t.split())) / len(set(t.split())), 0.75)
 
 
 if __name__ == "__main__":

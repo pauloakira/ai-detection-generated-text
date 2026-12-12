@@ -1165,3 +1165,5 @@ models were judged on all of these texts, and that is why this step exists.
 2. **Training variants**, picked after step 1 by what it shows: pull toward the starting weights
    (`--anchor`), smaller learning rates for lower layers (`--llrd`), frozen lower layers
    (`--freeze-layers`), averaging of the weights along the run (`--avg-from`).
+   Added after step 1, before any training: light random typos and word edits on texts of both
+   classes (`--noise-p`), because edited AI text is the live model's largest generic gap.

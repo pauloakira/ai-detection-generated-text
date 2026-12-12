@@ -28,6 +28,8 @@ Staying close to the start (docs section 13; all off by default):
     --anchor K         after each step, weights move back toward the start by lr x K of the distance
     --llrd D           learning rate x D per layer going down from the head (embeddings lowest)
     --freeze-layers N  the embeddings and the N lowest layers do not train
+    --noise-p P        with probability P a text gets light random typos or word edits, whatever its
+                       label, so the noise itself says nothing about who wrote it
     --avg-from F       also save the mean of the weights over the last 1 - F of the run (out/avg)
 """
 from __future__ import annotations
@@ -109,6 +111,34 @@ def _crop(text: str, rng: np.random.Generator) -> str:
     return " ".join(w[s:s + n])
 
 
+def add_noise(text: str, rng: np.random.Generator) -> str:
+    """Generic edits to 3-15 % of the words: typos (swap, drop, double or replace one letter), or
+    word edits (drop, double, swap with the next). Not a copy of any benchmark's attack."""
+    w = text.split()
+    if len(w) < 5:
+        return text
+    pick = np.flatnonzero(rng.random(len(w)) < rng.uniform(0.03, 0.15))
+    typos = rng.random() < 0.5
+    for i in pick[::-1]:
+        op = int(rng.integers(4 if typos else 3))
+        if typos:
+            t = w[i]
+            if len(t) < 4:
+                continue
+            j = int(rng.integers(1, len(t) - 1))
+            w[i] = (t[:j] + t[j + 1] + t[j] + t[j + 2:] if op == 0 else
+                    t[:j] + t[j + 1:] if op == 1 else
+                    t[:j] + t[j] + t[j:] if op == 2 else
+                    t[:j] + chr(int(rng.integers(97, 123))) + t[j + 1:])
+        elif op == 0:
+            del w[i]
+        elif op == 1:
+            w.insert(i, w[i])
+        elif i + 1 < len(w):
+            w[i], w[i + 1] = w[i + 1], w[i]
+    return " ".join(w)
+
+
 def two_class_head(model):
     """Single-logit detector (P(AI) = sigmoid(z)) -> two classes with logit[1] - logit[0] = z, so
     softmax gives the same P(AI). Two-class models are returned unchanged."""
@@ -186,7 +216,7 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
           max_steps: int | None = None, log_every: int = 25, base: str = BASE,
           base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06,
           anchor: float = 0.0, llrd: float = 1.0, freeze_layers: int = 0,
-          avg_from: float = 1.0, seed: int = SEED) -> dict:
+          avg_from: float = 1.0, noise_p: float = 0.0, seed: int = SEED) -> dict:
     import torch
     from sklearn.metrics import roc_auc_score
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
@@ -234,7 +264,7 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
            "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
            "crop_words": CROP_WORDS, "base": base, "base_revision": base_revision or "",
            "micro_batch": micro, "warmup": warmup, "anchor": anchor, "llrd": llrd,
-           "freeze_layers": freeze_layers, "avg_from": avg_from, "seed": seed, "history": []}
+           "freeze_layers": freeze_layers, "avg_from": avg_from, "noise_p": noise_p, "seed": seed, "history": []}
     if not max_steps:
         log["history"].append({"step": 0, **evaluate()})
         print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
@@ -248,6 +278,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
             idx = order[i:i + batch]
             texts = [_crop(t, rng) if rng.random() < CROP_P else t
                      for t in ft.text.values[idx]]
+            if noise_p:
+                texts = [add_noise(t, rng) if rng.random() < noise_p else t for t in texts]
             y = torch.tensor(ft.label.values[idx], dtype=torch.long, device=dev)
 
             def forward(part):
@@ -327,6 +359,7 @@ if __name__ == "__main__":
     t.add_argument("--llrd", type=float, default=1.0)
     t.add_argument("--freeze-layers", type=int, default=0)
     t.add_argument("--avg-from", type=float, default=1.0)
+    t.add_argument("--noise-p", type=float, default=0.0)
     t.add_argument("--seed", type=int, default=SEED)
     a = ap.parse_args()
     if a.cmd == "export":
@@ -336,4 +369,4 @@ if __name__ == "__main__":
         train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps, base=a.base,
               base_revision=a.base_revision, micro_batch=a.micro_batch, warmup=a.warmup,
               anchor=a.anchor, llrd=a.llrd, freeze_layers=a.freeze_layers, avg_from=a.avg_from,
-              seed=a.seed)
+              noise_p=a.noise_p, seed=a.seed)
