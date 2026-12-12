@@ -23,6 +23,12 @@ Training:
     with probability CROP_P it is replaced by a random contiguous crop of 40-200 words (same
     label), so short texts are seen in training. Class-weighted cross-entropy (balanced),
     AdamW lr 2e-5, linear warm-up/decay, bf16 autocast on CUDA/MPS, max 512 tokens.
+
+Staying close to the start (docs section 13; all off by default):
+    --anchor K         after each step, weights move back toward the start by lr x K of the distance
+    --llrd D           learning rate x D per layer going down from the head (embeddings lowest)
+    --freeze-layers N  the embeddings and the N lowest layers do not train
+    --avg-from F       also save the mean of the weights over the last 1 - F of the run (out/avg)
 """
 from __future__ import annotations
 
@@ -129,6 +135,39 @@ def two_class_head(model):
     return model
 
 
+def param_depth(name: str, n_layers: int) -> int:
+    """0 = embeddings, 1..n = encoder layers, n + 1 = everything above them (final norm, head)."""
+    if "embeddings" in name:
+        return 0
+    if ".layers." in name:
+        return int(name.split(".layers.")[1].split(".")[0]) + 1
+    return n_layers + 1
+
+
+def param_groups(model, lr: float, llrd: float = 1.0, freeze_layers: int = 0) -> list[dict]:
+    """Optimizer groups, one per depth; freezes the embeddings and the lowest layers if asked."""
+    n = model.config.num_hidden_layers
+    by: dict[int, list] = {}
+    for name, p in model.named_parameters():
+        d = param_depth(name, n)
+        if freeze_layers and d <= freeze_layers:
+            p.requires_grad_(False)
+            continue
+        by.setdefault(d, []).append(p)
+    return [{"params": ps, "lr": lr * llrd ** (n + 1 - d)} for d, ps in sorted(by.items())]
+
+
+def pull_to_start(opt, start: dict, strength: float) -> None:
+    """Decoupled L2 toward the starting weights: p -= lr * strength * (p - p0)."""
+    import torch
+
+    with torch.no_grad():
+        for g in opt.param_groups:
+            k = min(1.0, g["lr"] * strength)
+            for p in g["params"]:
+                p.lerp_(start[p], k)
+
+
 def batch_backward(forward, texts: list[str], y, cw, micro: int) -> float:
     """Backward pass of the class-weighted mean loss of a batch, `micro` texts at a time.
     Dividing by the whole batch's weight makes the accumulated gradient equal the full one."""
@@ -145,14 +184,16 @@ def batch_backward(forward, texts: list[str], y, cw, micro: int) -> float:
 
 def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float = 2e-5,
           max_steps: int | None = None, log_every: int = 25, base: str = BASE,
-          base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06) -> dict:
+          base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06,
+          anchor: float = 0.0, llrd: float = 1.0, freeze_layers: int = 0,
+          avg_from: float = 1.0, seed: int = SEED) -> dict:
     import torch
     from sklearn.metrics import roc_auc_score
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                               get_linear_schedule_with_warmup)
 
-    torch.manual_seed(SEED)
-    rng = np.random.default_rng(SEED)
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
     dev, amp = _device()
     df = pd.read_parquet(data)
     ft, mon = df[df.role == "ft"].reset_index(drop=True), df[df.role == "monitor"]
@@ -162,7 +203,12 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     micro = micro_batch or batch
     steps_per_epoch = math.ceil(len(ft) / batch)
     total = max_steps or int(round(epochs * steps_per_epoch))
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    # an anchored run is pulled to the start, not to zero
+    opt = torch.optim.AdamW(param_groups(model, lr, llrd, freeze_layers), lr=lr,
+                            weight_decay=0.0 if anchor else 0.01)
+    start = {p: p.detach().clone() for p in model.parameters()} if anchor else {}
+    origin = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    avg, n_avg = {}, 0
     sched = get_linear_schedule_with_warmup(opt, int(warmup * total), total)
     pos = ft.label.mean()
     cw = torch.tensor([0.5 / (1 - pos), 0.5 / pos], dtype=torch.float32, device=dev)
@@ -187,7 +233,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     log = {"device": dev, "amp": str(amp), "n_ft": int(len(ft)), "batch": batch, "lr": lr,
            "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
            "crop_words": CROP_WORDS, "base": base, "base_revision": base_revision or "",
-           "micro_batch": micro, "warmup": warmup, "history": []}
+           "micro_batch": micro, "warmup": warmup, "anchor": anchor, "llrd": llrd,
+           "freeze_layers": freeze_layers, "avg_from": avg_from, "seed": seed, "history": []}
     if not max_steps:
         log["history"].append({"step": 0, **evaluate()})
         print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
@@ -209,7 +256,15 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
 
             loss = batch_backward(forward, texts, y, cw, micro)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
+            opt.step()
+            if anchor:
+                pull_to_start(opt, start, anchor)
+            sched.step(); opt.zero_grad(set_to_none=True)
+            if step + 1 > avg_from * total and (step + 1) % 10 == 0:
+                n_avg += 1
+                for k, v in model.state_dict().items():
+                    v = v.detach().float()
+                    avg[k] = v.clone() if n_avg == 1 else avg[k].add_(v - avg[k], alpha=1 / n_avg)
             step += 1; seen += len(idx); run_loss += loss
             if step % log_every == 0 or step == total:
                 if dev == "cuda":
@@ -226,11 +281,25 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     log["train_seconds"] = round(time.time() - t0, 1)
     if dev == "cuda":
         log["max_mem_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+    def distance() -> float:
+        """Relative distance from the starting weights."""
+        num = den = 0.0
+        for k, v in model.state_dict().items():
+            num += float((v.detach().cpu().float() - origin[k].float()).square().sum())
+            den += float(origin[k].float().square().sum())
+        return math.sqrt(num / den)
+
+    log["distance"] = distance()
     if not max_steps:
         log["final"] = evaluate()
         out.mkdir(parents=True, exist_ok=True)
         model.save_pretrained(out, safe_serialization=True)
         tok.save_pretrained(out)
+        if n_avg:
+            model.load_state_dict(avg)
+            log["avg"] = {"n": n_avg, "distance": distance(), **evaluate()}
+            model.save_pretrained(out / "avg", safe_serialization=True)
+            tok.save_pretrained(out / "avg")
     out.mkdir(parents=True, exist_ok=True)
     (out / "train_log.json").write_text(json.dumps(log, indent=2))
     print(f"[finetune] done {json.dumps({k: v for k, v in log.items() if k != 'history'})}",
@@ -254,10 +323,17 @@ if __name__ == "__main__":
     t.add_argument("--base-revision")
     t.add_argument("--micro-batch", type=int, default=0, help="0 = the whole batch at once")
     t.add_argument("--warmup", type=float, default=0.06)
+    t.add_argument("--anchor", type=float, default=0.0)
+    t.add_argument("--llrd", type=float, default=1.0)
+    t.add_argument("--freeze-layers", type=int, default=0)
+    t.add_argument("--avg-from", type=float, default=1.0)
+    t.add_argument("--seed", type=int, default=SEED)
     a = ap.parse_args()
     if a.cmd == "export":
         from .paths import DATASETS
         export(DATASETS / a.dir / "ft_data.parquet")
     else:
         train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps, base=a.base,
-              base_revision=a.base_revision, micro_batch=a.micro_batch, warmup=a.warmup)
+              base_revision=a.base_revision, micro_batch=a.micro_batch, warmup=a.warmup,
+              anchor=a.anchor, llrd=a.llrd, freeze_layers=a.freeze_layers, avg_from=a.avg_from,
+              seed=a.seed)
