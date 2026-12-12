@@ -1074,3 +1074,42 @@ at attacked benchmark texts.
   share in direction is reported as unproven too.
 - 2026.12.4 is judged with its published thresholds. The same weights recalibrated on the reduced
   windows (`2026.12.4-reduced`) are shown beside it.
+
+### 12.8 Result (2026-12-12): neither large model replaces 2026.12.4
+
+Fine-tunes: 1,106 steps, ≈ 1,750 s each on an L4, 17.9 GB peak (micro-batches of 16). Staged
+calibrations `2026.12.6-vanguard` and `2026.12.6-plain`. Full tables:
+`research/data/reports/large_vs_2026.12.4.md`. Metered Modal cost $1.73 of the $7 cap.
+
+| Success rule (12.5), reduced sets | 2026.12.4 | Vanguard start | Plain-large control |
+|---|---|---|---|
+| 1. RAID abstracts AUROC / TPR at 1 % | 0.985 / 84.6 % | 0.989 (narrow, unproven) / **90.0 %** | 0.981 / 83.8 % (both worse) |
+| 1. DetectRL arXiv AUROC / TPR at 1 % | 0.953 / 61.8 % | **0.988 / 89.4 %** | 0.947 (worse) / 68.5 % |
+| 2. Polished human text flagged at 1 % (max 6.2 %) | 6.2 % | **43.3 %** | 16.7 % |
+| 3. Clean human FPR at 1 %: RAID / DetectRL | 0.5 / 0.0 % | 1.2 / 0.4 % | 0.2 / 0.2 % |
+| 3. Clean human FPR at 5 %: RAID / DetectRL | 4.8 / 0.7 % | 4.4 / 2.4 % | 4.6 / 2.5 % |
+| Verdict | stays live | fails rule 2, and rule 3 by a hair | fails rules 1 and 2 |
+
+- **Vanguard finds far more AI text but also flags human authors who polished with an LLM.** On
+  DetectRL arXiv that is 140 of 323 texts, against 20 today. The RAID miss on rule 3 is 5 of 433
+  texts, too few to tell 1.2 % from 1 %.
+- **A stricter threshold does not rescue it** (checked after the fact, not part of the rule). With
+  each threshold raised until polished human text is flagged no more than today, TPR is 62.2 % on
+  RAID and 60.2 % on DetectRL for Vanguard, against 84.2 % and 61.0 % for the live model. For the
+  control it is 70.5 % and 56.4 %.
+- **Size alone did not help.** The control is worse on AUROC on both sets. The gain comes with
+  Vanguard's earlier detector training, not from the larger model. The control has no MAGE stage,
+  unlike the live model, so this is not a pure size test.
+- **The control does not share the direction of Vanguard's gains on three of the four numbers in
+  rule 1**, so by the rule in 12.7 those are unproven. Unseen overlap could explain part of them:
+  DACTYL 2.0 is not public, the check finds copies only, and attacked texts were not checked.
+- **Also worse for Vanguard:** MAGE SciGen (AUROC 0.992 → 0.979, TPR 79.0 → 72.9 %), paraphrased
+  RAID human text (9.7 → 15.9 % flagged), non-academic humans (3.6 → 6.7 %; out of scope).
+- **Also better for Vanguard:** GPT-4 in RAID (TPR 75.6 → 92.0 %), Claude-instant in DetectRL
+  (26.7 → 88.5 %), character and word perturbation (40.2 → 94.0 %), back-translated AI text
+  (10.3 → 38.5 %).
+- Full benchmark scoring was skipped for both: Vanguard because of its MAGE overlap, the control
+  because it is not the better model.
+- Our own AI windows were not checked for overlap. The live model was itself fine-tuned on the
+  198 windows left out here; only its evaluation uses the reduced sets. The extra non-academic
+  human windows (`drlx`) were not scored.

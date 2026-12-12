@@ -19,7 +19,6 @@ import pandas as pd
 from ..exclude import excluded
 from ..paths import CALIBRATION
 from . import academic as A
-from .metrics import auroc
 
 RULE = [("raid_slice", "abstracts"), ("detectrl", "arxiv")]
 MIN_AUROC, MIN_TPR = 0.005, 0.03
@@ -27,7 +26,10 @@ MIN_AUROC, MIN_TPR = 0.005, 0.03
 
 def paired(d0: pd.DataFrame, d1: pd.DataFrame, t0: float, t1: float, n: int = 1000) -> dict:
     """Differences (new - old) in AUROC and TPR at each model's own threshold, with 95 %
-    intervals from resampling texts; the same resample for both models."""
+    intervals from resampling unique texts; the same resample for both models. A text repeated
+    in the benchmark keeps its number of rows as weight, as in the tables."""
+    from sklearn.metrics import roc_auc_score
+
     m = d0.merge(d1[["text_id", "fused"]], on="text_id", suffixes=("_0", "_1"))
     g = m.groupby("text_sha1").agg(label=("label", "first"), s0=("fused_0", "first"),
                                    s1=("fused_1", "first"), w=("text_id", "size"))
@@ -36,8 +38,10 @@ def paired(d0: pd.DataFrame, d1: pd.DataFrame, t0: float, t1: float, n: int = 10
 
     def stats(h, a):
         y = np.r_[np.zeros(len(h)), np.ones(len(a))]
-        return (auroc(y, np.r_[h.s1, a.s1]) - auroc(y, np.r_[h.s0, a.s0]),
-                (a.s1 >= t1).mean() - (a.s0 >= t0).mean())
+        w = np.r_[h.w, a.w]
+        return (roc_auc_score(y, np.r_[h.s1, a.s1], sample_weight=w)
+                - roc_auc_score(y, np.r_[h.s0, a.s0], sample_weight=w),
+                np.average(a.s1 >= t1, weights=a.w) - np.average(a.s0 >= t0, weights=a.w))
 
     b = np.array([stats(h.iloc[rng.integers(0, len(h), len(h))],
                         a.iloc[rng.integers(0, len(a), len(a))]) for _ in range(n)])
