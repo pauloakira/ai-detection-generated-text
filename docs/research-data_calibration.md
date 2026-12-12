@@ -1060,3 +1060,17 @@ DetectRL arXiv 0.953, 61.8 %, 0.0 % (7,296 human rows).
 Limits: DACTYL 2.0 is not public and the exact subsets used are not stated, so a text we did not
 find may still have been used. The check finds copies, not rewritten versions, and it did not look
 at attacked benchmark texts.
+
+### 12.7 Two runs on reduced sets (rules fixed before any training)
+
+- Every matched text (`manifests/pretrain_overlap_excluded.csv`, hashes only) is left out of the
+  benchmarks, the calibration windows and the fine-tune set, for both large models and for the
+  2026.12.4 baseline. Fine-tune set: 17,680 windows (was 17,878). Window table: 87,447 (was 88,297).
+- Vanguard start and plain ModernBERT-large start get the same data and recipe.
+- The success rule is the one in 12.5, read on the reduced sets.
+- **Narrow win = unproven.** A gain over 2026.12.4 counts only if the paired bootstrap 95 %
+  interval of the difference excludes zero, and it is at least 0.005 AUROC or 3 points of TPR at
+  the 1 % point. Because of possible unseen overlap, a Vanguard gain that the control does not
+  share in direction is reported as unproven too.
+- 2026.12.4 is judged with its published thresholds. The same weights recalibrated on the reduced
+  windows (`2026.12.4-reduced`) are shown beside it.

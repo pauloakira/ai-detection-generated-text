@@ -80,12 +80,12 @@ def score_shard(which: str, shard: int, has_model: bool) -> dict:
 @app.local_entrypoint()
 def main(which: str, max_usd: float, model_dir: str = "", only_missing: bool = False,
          shard_windows: int = 30000, win_ids: str = "", extra_human: bool = False,
-         windows_per_s: float = 0.0):
+         windows_per_s: float = 0.0, windows_file: str = "windows.parquet"):
     import pandas as pd
 
     from .paths import FEATURES, WINDOWS
 
-    win = pd.read_parquet(WINDOWS / "windows.parquet", columns=["win_id", "text"])
+    win = pd.read_parquet(WINDOWS / windows_file, columns=["win_id", "text"])
     if extra_human:
         from .broad_human import OUT as XH
         win = pd.concat([win, pd.read_parquet(XH, columns=["win_id", "text"])],

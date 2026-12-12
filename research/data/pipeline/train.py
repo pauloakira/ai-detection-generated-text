@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import datetime as dt
 import json
+import shutil
 
 import joblib
 import numpy as np
@@ -105,11 +106,15 @@ def load_table(mb: str = "modernbert", ft_dir: str = "",
     return df.reset_index(drop=True)
 
 
-def fit_detectors(tr: pd.DataFrame) -> dict[str, Pipeline]:
+def fit_modernbert(tr: pd.DataFrame) -> Pipeline:
     mb = tr[~tr.ft_seen]
+    return dense_pipeline().fit(mb[MB_FEATURES].values, mb.label.values)
+
+
+def fit_detectors(tr: pd.DataFrame) -> dict[str, Pipeline]:
     models = {
         "lm_features_gpt2": dense_pipeline().fit(tr[GPT2_FEATURES].values, tr.label.values),
-        "modernbert": dense_pipeline().fit(mb[MB_FEATURES].values, mb.label.values),
+        "modernbert": fit_modernbert(tr),
         "classical_tfidf": tfidf_pipeline().fit(tr.text.values, tr.label.values),
     }
     return models
@@ -171,7 +176,8 @@ def main() -> None:
     ap.add_argument("--ood-calib", action="store_true",
                     help="also hold thresholds on half of the unseen-domain human documents "
                          "(moved to split=calib_ood; the other half stays for evaluation)")
-    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft", "modernbert_ft2", "modernbert_large"],
+    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft", "modernbert_ft2",
+                             "modernbert_large", "modernbert_large_plain"],
                     help="ModernBERT feature set: published checkpoint or our fine-tune")
     ap.add_argument("--fusion-detectors", default=",".join(DETECTORS),
                     help="detectors the fused verdict uses (2026.12.3: modernbert); the others "
@@ -192,11 +198,18 @@ def main() -> None:
     ap.add_argument("--ft-dir", default="",
                     help="folder under DATASETS with the fine-tune's ft_roles.parquet (default: "
                          "finetune2 for modernbert_ft2, else finetune)")
+    ap.add_argument("--display-from", default="",
+                    help="staged version whose GPT-2 and TF-IDF entries are copied instead of "
+                         "refitted (they are outside a ModernBERT-only fusion); fits only the "
+                         "one-feature ModernBERT map, so it takes seconds")
     ap.add_argument("--no-cascade", action="store_true",
                     help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
     fdets = a.fusion_detectors.split(",")
     assert set(fdets) <= set(DETECTORS) and fdets, fdets
+    if a.display_from and (fdets != ["modernbert"] or not a.no_cascade):
+        raise SystemExit("--display-from needs --fusion-detectors modernbert --no-cascade")
+    fitted = ["modernbert"] if a.display_from else DETECTORS
     out = CALIBRATION / a.version
     out.mkdir(parents=True, exist_ok=True)
 
@@ -210,10 +223,14 @@ def main() -> None:
     oof = pd.DataFrame(index=tr.index, columns=DETECTORS, dtype=float)
     # (all detectors are still fitted: the ones outside the fusion keep display calibrations)
     for k, (i, j) in enumerate(GroupKFold(n_splits=5).split(tr, tr.label, tr.group_id)):
-        m = fit_detectors(tr.iloc[i])
-        oof.iloc[j] = detector_logits(m, tr.iloc[j]).values
+        if a.display_from:
+            oof.loc[tr.index[j], "modernbert"] = fit_modernbert(tr.iloc[i]).decision_function(
+                tr.iloc[j][MB_FEATURES].values)
+        else:
+            m = fit_detectors(tr.iloc[i])
+            oof.iloc[j] = detector_logits(m, tr.iloc[j]).values
         print(f"[train] fold {k}: " + ", ".join(
-            f"{d} AUROC {roc_auc_score(tr.label.iloc[j], oof.iloc[j][d]):.3f}" for d in DETECTORS),
+            f"{d} AUROC {roc_auc_score(tr.label.iloc[j], oof.iloc[j][d].astype(float)):.3f}" for d in fitted),
             flush=True)
     # fusion over per-detector probabilities (the backend's FusionCalibration contract)
     fusion = LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)
@@ -222,8 +239,17 @@ def main() -> None:
     fusion.fit(sigmoid(oof[fdets].values[fz].astype(float)), tr.label.values[fz])
 
     # ---- final detectors on all training windows ----------------------------------------
-    models = fit_detectors(tr)
-    scores = detector_logits(models, df)
+    if a.display_from:
+        models = {"modernbert": fit_modernbert(tr)}
+        prev = pd.read_parquet(CALIBRATION / a.display_from / "scores.parquet",
+                               columns=["win_id", "lm_features_gpt2", "classical_tfidf"])
+        scores = df[["win_id"]].merge(prev.drop_duplicates("win_id"), on="win_id", how="left")
+        assert len(scores) == len(df) and scores.notna().all().all(), "windows without old scores"
+        scores = scores.drop(columns="win_id").set_index(df.index)
+        scores["modernbert"] = models["modernbert"].decision_function(df[MB_FEATURES].values)
+    else:
+        models = fit_detectors(tr)
+        scores = detector_logits(models, df)
     for d in DETECTORS:
         scores[f"{d}_prob"] = sigmoid(scores[d])
     scores["fused"] = sigmoid(fusion.decision_function(
@@ -352,7 +378,12 @@ def main() -> None:
     }
 
     # ---- artifacts ----------------------------------------------------------------------
-    joblib.dump(models["classical_tfidf"], out / "classical_tfidf.joblib", compress=3)
+    if a.display_from:
+        src = CALIBRATION / a.display_from
+        shutil.copy(src / "classical_tfidf.joblib", out / "classical_tfidf.joblib")
+        kept = json.loads((src / "calibration.json").read_text())["detectors"]
+    else:
+        joblib.dump(models["classical_tfidf"], out / "classical_tfidf.joblib", compress=3)
 
     def dense_params(p: Pipeline, feats: list[str]) -> dict:
         s, c = p.named_steps["scaler"], p.named_steps["clf"]
@@ -392,7 +423,7 @@ def main() -> None:
                    "normalisation": "research/data/pipeline/textnorm.py (NFKC, invisible-char "
                                     "removal, per-word homoglyph folding, whitespace collapse)"},
         "detectors": {
-            "lm_features_gpt2": {
+            "lm_features_gpt2": kept["lm_features_gpt2"] if a.display_from else {
                 "model": F.GPT2, "revision": rev(F.GPT2),
                 **dense_params(models["lm_features_gpt2"], GPT2_FEATURES),
                 "output": "P(AI) = sigmoid(intercept + coef . ((x - mean) / std))",
@@ -410,7 +441,7 @@ def main() -> None:
                                        "tokenizer truncation max_length = max_tokens",
                 "operating_points": det_ops["modernbert"],
             },
-            "classical_tfidf": {
+            "classical_tfidf": kept["classical_tfidf"] if a.display_from else {
                 "joblib_path": "classical_tfidf.joblib",
                 "sklearn_version": sklearn.__version__,
                 "input": "normalised window text",
@@ -465,6 +496,7 @@ def main() -> None:
             "length_measure": "words in the normalised window (n_words)",
             "bands": band_ops(),
         },
+        **({"display_detectors_from": a.display_from} if a.display_from else {}),
         "data": {"windows_by_split_label": summary["by_split_label"],
                  "provenance": "research/data/manifests/provenance.json"},
         "eval": {},  # filled by pipeline.evaluate

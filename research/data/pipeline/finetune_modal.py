@@ -37,12 +37,13 @@ GPU = os.environ.get("FT_GPU", "L4")
 MODE = "full" if "full" in sys.argv else "timing"
 TIMEOUT_MIN = int(os.environ.get("FT_TIMEOUT_MIN", 120 if MODE == "full" else 20))
 STARTUP_TIMEOUT_S = 300
-VOLUME = "aidetect-ft-tmp"
+VOLUME = os.environ.get("FT_VOLUME", "aidetect-ft-tmp")   # its own name per parallel run
 
 app = modal.App("aidetect-modernbert-ft")
 image = (modal.Image.debian_slim(python_version="3.11")
          .uv_pip_install("torch==2.15.0", "transformers==5.25.0", "pandas>=2.2", "pyarrow>=17",
                          "numpy>=1.26", "scikit-learn>=1.5", "safetensors")
+         .env({"FT_VOLUME": VOLUME})
          .add_local_python_source("pipeline"))
 vol = modal.Volume.from_name(VOLUME, create_if_missing=True)
 
