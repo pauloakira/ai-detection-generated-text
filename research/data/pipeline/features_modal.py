@@ -9,8 +9,15 @@ generations; the thesis and the notes are never in windows.parquet), and for a f
 model its weights. Each shard runs pipeline.features.run on one L4; parts come back to
 FEATURES/<which>/ under new part numbers.
 
-Billing guard: shards x SHARD_TIMEOUT_S x the L4 container rate (+ start-up) must be <= --max-usd,
-or nothing starts. No retries, no warm containers; the volume is deleted at the end.
+    # a larger model: its own feature name, and its throughput so the shard timeout fits
+    .venv/bin/modal run -m pipeline.features_modal --which modernbert_large --model-dir <dir> \\
+        --extra-human --windows-per-s 40 --max-usd 2
+
+--extra-human adds pipeline.broad_human's windows, which every new model must score itself.
+
+Billing guard: shards x shard timeout x the L4 container rate (+ start-up) must be <= --max-usd,
+or nothing starts. The shard timeout is SHARD_TIMEOUT_S, or 2 x the projection + 120 s with
+--windows-per-s. No retries, no warm containers; the volume is deleted at the end.
 """
 from __future__ import annotations
 
@@ -72,12 +79,17 @@ def score_shard(which: str, shard: int, has_model: bool) -> dict:
 
 @app.local_entrypoint()
 def main(which: str, max_usd: float, model_dir: str = "", only_missing: bool = False,
-         shard_windows: int = 30000, win_ids: str = ""):
+         shard_windows: int = 30000, win_ids: str = "", extra_human: bool = False,
+         windows_per_s: float = 0.0):
     import pandas as pd
 
     from .paths import FEATURES, WINDOWS
 
     win = pd.read_parquet(WINDOWS / "windows.parquet", columns=["win_id", "text"])
+    if extra_human:
+        from .broad_human import OUT as XH
+        win = pd.concat([win, pd.read_parquet(XH, columns=["win_id", "text"])],
+                        ignore_index=True).drop_duplicates("win_id")
     if win_ids:
         win = win[win.win_id.isin(pd.read_parquet(win_ids).win_id)]
     if only_missing and (FEATURES / which).exists():
@@ -85,8 +97,10 @@ def main(which: str, max_usd: float, model_dir: str = "", only_missing: bool = F
         win = win[~win.win_id.isin(load(which).win_id)]
     n = len(win)
     shards = max(1, -(-n // shard_windows))
-    ceiling = shards * (SHARD_TIMEOUT_S + STARTUP_TIMEOUT_S) * gpu_rate(GPU)
-    print(f"[features_modal] {which}: {n} windows in {shards} shards; hard ceiling "
+    timeout = (int(2 * min(n, shard_windows) / windows_per_s + 120) if windows_per_s else
+               SHARD_TIMEOUT_S)
+    ceiling = shards * (timeout + STARTUP_TIMEOUT_S) * gpu_rate(GPU)
+    print(f"[features_modal] {which}: {n} windows in {shards} shards (timeout {timeout}s); hard ceiling "
           f"${ceiling:.2f} (max ${max_usd:.2f})", flush=True)
     if ceiling > max_usd:
         raise SystemExit("ceiling above --max-usd: nothing started")
@@ -103,7 +117,7 @@ def main(which: str, max_usd: float, model_dir: str = "", only_missing: bool = F
                 if f.suffix in (".json", ".safetensors"):
                     up.put_file(str(f), f"/model/{f.name}")
     t0 = time.time()
-    res = list(score_shard.map([which] * shards, range(shards), [bool(model_dir)] * shards))
+    res = list(score_shard.with_options(timeout=timeout).map([which] * shards, range(shards), [bool(model_dir)] * shards))
     gpu_s = sum(r["seconds"] for r in res)
     print(f"[features_modal] done: wall {time.time() - t0:.0f}s, scoring {gpu_s:.0f}s "
           f"(~${gpu_s * gpu_rate(GPU):.2f} + start-up)", flush=True)

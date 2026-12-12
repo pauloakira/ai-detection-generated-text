@@ -57,8 +57,30 @@ def dense_pipeline() -> Pipeline:
                      ("clf", LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000))])
 
 
-def load_table(mb: str = "modernbert") -> pd.DataFrame:
-    win = pd.read_parquet(WINDOWS / "windows.parquet")
+# the fine-tune that scored pipeline.broad_human's file before it recorded a hash (2026.12.3)
+XH_LEGACY_SHA = "82ccbfc2"
+
+
+def extra_human_logits(x: pd.DataFrame, mb_sha: str, feats: pd.DataFrame | None) -> np.ndarray:
+    """ModernBERT logits of the extra human windows for the model being calibrated. The logits
+    stored in the file belong to one model only; for any other model they must come from that
+    model's own features (features_modal --extra-human). Never mixes two models' scores."""
+    stored = set(x.mb_sha256) if "mb_sha256" in x else {XH_LEGACY_SHA}
+    if mb_sha and len(stored) == 1 and mb_sha.startswith(next(iter(stored)) or "?"):
+        return x.logit.values
+    lg = (pd.Series(dtype=float) if feats is None else
+          feats.drop_duplicates("win_id").set_index("win_id").logit_1_minus_0)
+    out = x.win_id.map(lg)
+    if out.isna().any():
+        raise SystemExit(f"[train] {int(out.isna().sum())} extra human windows have no score from "
+                         "this model (the stored logits are another model's): run "
+                         "pipeline.features_modal --extra-human, or drop --extra-human")
+    return out.values
+
+
+def load_table(mb: str = "modernbert", ft_dir: str = "",
+               windows_file: str = "windows.parquet") -> pd.DataFrame:
+    win = pd.read_parquet(WINDOWS / windows_file)
     g = F.load("gpt2")
     m = F.load(mb)
     g["log_likelihood"] = -g["log_ppl"]          # mean token log-likelihood
@@ -74,8 +96,8 @@ def load_table(mb: str = "modernbert") -> pd.DataFrame:
     df["english"] = df.text.map(is_english)
     df["ft_seen"] = False
     if mb != "modernbert":
-        roles = pd.read_parquet(DATASETS / ("finetune2" if mb == "modernbert_ft2" else "finetune")
-                                / "ft_roles.parquet")
+        ft_dir = ft_dir or ("finetune2" if mb == "modernbert_ft2" else "finetune")
+        roles = pd.read_parquet(DATASETS / ft_dir / "ft_roles.parquet")
         df["ft_seen"] = df.win_id.isin(roles.win_id[roles.role == "ft"])
     missing = len(win) - len(df)
     if missing:
@@ -149,7 +171,7 @@ def main() -> None:
     ap.add_argument("--ood-calib", action="store_true",
                     help="also hold thresholds on half of the unseen-domain human documents "
                          "(moved to split=calib_ood; the other half stays for evaluation)")
-    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft", "modernbert_ft2"],
+    ap.add_argument("--mb", default="modernbert", choices=["modernbert", "modernbert_ft", "modernbert_ft2", "modernbert_large"],
                     help="ModernBERT feature set: published checkpoint or our fine-tune")
     ap.add_argument("--fusion-detectors", default=",".join(DETECTORS),
                     help="detectors the fused verdict uses (2026.12.3: modernbert); the others "
@@ -164,6 +186,12 @@ def main() -> None:
     ap.add_argument("--english-train", action="store_true",
                     help="fit only on English train windows (pipeline/lang.py), without human "
                          "windows dated 2022 or later")
+    ap.add_argument("--windows-file", default="windows.parquet",
+                    help="window table under datasets/windows (windows_2026.12.4.parquet = the "
+                         "table the live calibration was fitted on)")
+    ap.add_argument("--ft-dir", default="",
+                    help="folder under DATASETS with the fine-tune's ft_roles.parquet (default: "
+                         "finetune2 for modernbert_ft2, else finetune)")
     ap.add_argument("--no-cascade", action="store_true",
                     help="omit the TF-IDF cascade band (it would skip the fused detector)")
     a = ap.parse_args()
@@ -172,7 +200,7 @@ def main() -> None:
     out = CALIBRATION / a.version
     out.mkdir(parents=True, exist_ok=True)
 
-    df = load_table(a.mb)
+    df = load_table(a.mb, a.ft_dir, a.windows_file)
     tr = df[df.split == "train"]
     if a.english_train:   # second fine-tune's rules: English only, no human text dated 2022+
         tr = tr[tr.english & ~((tr.label == 0) & (tr.year >= 2022))]
@@ -210,6 +238,9 @@ def main() -> None:
         from .broad_human import OUT as XH
         from .lang import is_english
         x = pd.read_parquet(XH)
+        sha = "" if a.mb == "modernbert" else hashlib.sha256(
+            (F.ft_model_dir() / "model.safetensors").read_bytes()).hexdigest()
+        x["logit"] = extra_human_logits(x, sha, F.load(a.mb))
         xs = pd.DataFrame({"modernbert": models["modernbert"].decision_function(
             x[MB_FEATURES].values)})
         xs["modernbert_prob"] = sigmoid(xs.modernbert)
@@ -335,18 +366,24 @@ def main() -> None:
         refs = HF_CACHE / "hub" / f"models--{repo.replace('/', '--')}" / "refs" / "main"
         return refs.read_text().strip() if refs.exists() else ""
 
+    def base_of(d, rev) -> dict:
+        """Starting checkpoint of a fine-tune, from its train_log.json."""
+        p = d / "train_log.json"
+        log = json.loads(p.read_text()) if p.exists() else {}
+        base = log.get("base", F.MODERNBERT)
+        return {"base_model": base, "base_revision": log.get("base_revision") or rev(base)}
+
     summary = json.loads((MANIFESTS / "windows_summary.json").read_text())
     if a.mb == "modernbert":
         mb_source = {"model": F.MODERNBERT, "revision": rev(F.MODERNBERT)}
     else:
-        import hashlib
         d = F.ft_model_dir()
         w = d / "model.safetensors"
         mb_source = {
             # path relative to the data root (the backend's MODELS_DIR); not a Hub id
             "model": str(d.relative_to(SSD)), "revision": "",
             "model_sha256": hashlib.sha256(w.read_bytes()).hexdigest(),
-            "base_model": F.MODERNBERT, "base_revision": rev(F.MODERNBERT),
+            **base_of(d, rev),
         }
     calib = {
         "version": a.version,

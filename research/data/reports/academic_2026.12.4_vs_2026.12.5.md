@@ -2,6 +2,8 @@
 
 Thresholds (fused scale): 1 % point 0.9855 → 0.9885; 5 % point 0.9566 → 0.9783. The two calibrations use different ModernBERT weights, so AUROC moves too (shown old → new where it differs); both sides are scored on the same texts and windows. Each cell is old → new. Benchmarks: independent view (runs `offline-2026.12.3` → `offline-2026.12.5`, no model run). Human FPR on the benchmarks uses clean humans of the same subset.
 
+> **Correction (2026-12-12).** In section 3, the `drlx:*` and `new genres` rows are **not valid for 2026.12.5**. The logits of those extra human windows came from the 2026.12.4 model (`drlx_extra.parquet`), not from the new one, so the right-hand numbers are old scores under the new calibration. The left-hand numbers, the thresholds and every academic row are unaffected. `pipeline.train` now refuses to mix two models' scores.
+
 ## 1. Benchmarks, academic subsets
 
 | set | humans / AI | AUROC | TPR @1% | human FPR @1% | TPR @5% | human FPR @5% |
