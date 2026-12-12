@@ -1,0 +1,71 @@
+{
+ "sha256": "864648a883692c7cdbcfe9dfb00817435efdca84c8f719c4927815dda8792a7e",
+ "link": 0.4,
+ "salt": "step4",
+ "rows": {
+  "detectrl choose ai": {
+   "rows": 3384,
+   "unique": 1995
+  },
+  "detectrl choose human": {
+   "rows": 3640,
+   "unique": 1247
+  },
+  "detectrl choose human_attacked": {
+   "rows": 819,
+   "unique": 656
+  },
+  "detectrl choose human_polished": {
+   "rows": 160,
+   "unique": 125
+  },
+  "detectrl final ai": {
+   "rows": 3148,
+   "unique": 1878
+  },
+  "detectrl final human": {
+   "rows": 3656,
+   "unique": 1233
+  },
+  "detectrl final human_attacked": {
+   "rows": 777,
+   "unique": 628
+  },
+  "detectrl final human_polished": {
+   "rows": 163,
+   "unique": 127
+  },
+  "mage final ai": {
+   "rows": 2783,
+   "unique": 2783
+  },
+  "mage final human": {
+   "rows": 2573,
+   "unique": 2573
+  },
+  "raid_slice choose ai": {
+   "rows": 10606,
+   "unique": 10392
+  },
+  "raid_slice choose human": {
+   "rows": 224,
+   "unique": 224
+  },
+  "raid_slice choose human_attacked": {
+   "rows": 1576,
+   "unique": 1552
+  },
+  "raid_slice final ai": {
+   "rows": 10088,
+   "unique": 9920
+  },
+  "raid_slice final human": {
+   "rows": 209,
+   "unique": 209
+  },
+  "raid_slice final human_attacked": {
+   "rows": 1491,
+   "unique": 1464
+  }
+ }
+}

@@ -1113,3 +1113,55 @@ calibrations `2026.12.6-vanguard` and `2026.12.6-plain`. Full tables:
 - Our own AI windows were not checked for overlap. The live model was itself fine-tuned on the
   198 windows left out here; only its evaluation uses the reduced sets. The extra non-academic
   human windows (`drlx`) were not scored.
+
+## 13. Robustness training on the base-size model (roadmap step 4)
+
+Goal: generalise better than 2026.12.4 to the independent benchmarks without accusing more
+humans. Cap: what is left of the user's $7 for large-model work, "use the remaining $5.27 for
+step 4". Modal's bill for that earlier work has since settled at $1.744, so the runs here are
+held to **$5.25**. No Poe points.
+
+### 13.1 Rules, fixed before any variant was scored (2026-12-12)
+
+**Data for choosing and data for the verdict.** `pipeline.bench.holdout` splits RAID abstracts
+and DetectRL arXiv (reduced sets, section 12.7) in half by source text, so an abstract and its
+paraphrase are always on the same side. RAID gives a source id; DetectRL does not, so its texts are
+linked by TF-IDF similarity. Polished human texts are split pair by pair on the live model's score,
+so both halves are about equally hard for it.
+
+| Part | RAID clean humans / AI rows | DetectRL clean humans / AI rows | Polished human rows |
+|---|---|---|---|
+| choose | 224 / 10,606 | 3,640 / 3,384 | 160 |
+| final | 209 / 10,088 | 3,656 / 3,148 | 163 |
+
+MAGE SciGen is reported only: the starting checkpoint was trained on MAGE.
+
+**Choosing.** Every variant is calibrated as 2026.12.4 was (thresholds from our own human
+calibration windows; no benchmark text) and scored on the *choose* half only. A variant is
+eligible if, on that half, it flags at most 6.2 % of polished human text at the 1 % point, and
+clean humans stay within 1 % and 5 % or the live model's own rate on that half, whichever is higher
+(live reads 5.4 % at the 5 % point on RAID there). Among eligible variants the highest mean of the
+two TPRs at the 1 % point wins. If none is eligible, the one with the highest mean TPR after its
+threshold is raised to flag no more polished human text than the live model is reported as the best
+attempt, and nothing is proposed for publishing.
+
+**Verdict.** The chosen variant alone is scored on the *final* half, once, against 2026.12.4:
+
+1. AUROC and TPR at the 1 % point no lower on RAID abstracts or DetectRL arXiv, and at least one of
+   the four better by the test of section 12.7 (95 % interval excludes zero, and ≥ 0.005 AUROC or
+   ≥ 3 points).
+2. **Hard limit:** LLM-polished human text flagged at the 1 % point ≤ 6.2 %, on the final half and
+   on both halves together. The live model reads 6.7 % (11 of 163) on the final half, so this is
+   slightly stricter than "no worse than today".
+3. Clean human text within 1 % and 5 % on both sets.
+
+The number of variants tried is reported. The benchmarks are not untouched: 2026.12.5 and the large
+models were judged on all of these texts, and that is why this step exists.
+
+### 13.2 What is tried
+
+1. **Weight mixing, no training.** S = `GeorgeDrayson/modernbert-ai-detection`, A = 2026.12.4's
+   fine-tune, B = 2026.12.5's. Mixes of S and A, S and B, A and B, and all three.
+2. **Training variants**, picked after step 1 by what it shows: pull toward the starting weights
+   (`--anchor`), smaller learning rates for lower layers (`--llrd`), frozen lower layers
+   (`--freeze-layers`), averaging of the weights along the run (`--avg-from`).
