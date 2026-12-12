@@ -968,9 +968,8 @@ Risks:
 - **The comparison is not size alone.** Size and earlier detector training both change. Only the
   plain-large control separates them, and not fully, since the live model had a MAGE stage that
   plain large lacks.
-- **Overlap is unchecked.** Some of its human academic texts could also be in our benchmarks.
-  DACTYL and LLMTrace are public, so they can be checked against the benchmark texts for free
-  before any result is quoted. No licence was found for the MAGA-Bench data itself.
+- **Some of its human training texts are in our benchmarks** (checked 2026-12-12, section 12.6).
+  They must be left out of every comparison.
 - It has one sigmoid output. `finetune.two_class_head` turns that into the two-class head the app
   expects, with identical scores (tested).
 
@@ -1035,3 +1034,29 @@ against 2026.12.4 (AUROC 0.985 and 0.953; TPR at 1 % 84.6 % and 61.8 %):
 3. Human FPR stays within the promise (1 % / 5 %) on clean academic text.
 
 If any of these fails, 2026.12.4 stays live. Publishing is the user's decision either way.
+
+### 12.6 Overlap check of the pick (2026-12-12, before any training)
+
+`pipeline.bench.pretrain_overlap` compared the public training sets named for Vanguard (DACTYL,
+LLMTrace English, MAGA; all splits) with our unattacked benchmark texts and our human
+calibration windows. It ran in Modal CPU containers, $0.03 metered.
+
+| Set | Human texts also in the training sets | AI texts |
+|---|---|---|
+| RAID abstracts (decides) | 84 of 517 (16 %) | 0 of 20,694 |
+| DetectRL arXiv (decides) | 75 of 2,555 unique (3 %) | 0 of 6,532 |
+| MAGE SciGen (not independent anyway) | 151 of 2,524 | 56 of 2,239 |
+| MAGE PubMedQA | 0 of 200 | 0 of 600 |
+| Our academic human windows: calibration | 127 of 5,530 (2.3 %) | not checked |
+| Our academic human windows: test | 144 of 6,437 (2.2 %) | not checked |
+
+The RAID and DetectRL matches are human abstracts labelled human in those sets. A model that has
+seen them would give them low scores, which flatters its false-alarm rate and AUROC.
+
+Leaving those texts out barely moves the live model, so the test stays usable. 2026.12.4 on the
+reduced sets: RAID abstracts AUROC 0.985, TPR at 1 % 84.6 %, human FPR 0.5 % (433 humans);
+DetectRL arXiv 0.953, 61.8 %, 0.0 % (7,296 human rows).
+
+Limits: DACTYL 2.0 is not public and the exact subsets used are not stated, so a text we did not
+find may still have been used. The check finds copies, not rewritten versions, and it did not look
+at attacked benchmark texts.
