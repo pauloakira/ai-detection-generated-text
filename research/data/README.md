@@ -96,6 +96,9 @@ python -m unittest tests.test_bench                              # unit tests (n
 | `pipeline/finetune.py` | ModernBERT fine-tune (export, train; plain PyTorch on CUDA/MPS/CPU) |
 | `pipeline/local_speed.py` | Light speed and memory test of ModernBERT base vs large on this Mac (random weights, no download) |
 | `pipeline/finetune_modal.py` | Runs `finetune.train` on one Modal GPU (timeout, no retries, temporary volume deleted) |
+| `pipeline/robust_modal.py` | Trains robustness variants and scores weight mixes on one Modal GPU per run (docs §13) |
+| `pipeline/robust.py` | Chooses a variant on one benchmark half and gives the verdict on the other (saved scores only) |
+| `pipeline/bench/holdout.py` | Splits the academic benchmarks by source text into a choosing half and a final half |
 | `pipeline/bands.py` | Length-band operating points and the fine-tune success criteria |
 | `pipeline/splits.py` | Document-level split rules (train / calib / test / unseen_domain / unseen_gen / adversarial) |
 | `pipeline/build.py` | Dedupe, window, write `<SSD>/datasets/windows/windows.parquet` |
