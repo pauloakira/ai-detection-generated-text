@@ -11,7 +11,7 @@ import pandas as pd
 import torch
 
 from pipeline.bench.holdout import assign, link_groups
-from pipeline.robust import eligible, pick
+from pipeline.robust import eligible, pick, rule
 from pipeline.robust_modal import mix, parse_specs
 
 
@@ -74,6 +74,21 @@ class TestRule(unittest.TestCase):
         self.assertEqual(pick(r), "a")
         r["a"]["eligible"] = False
         self.assertIsNone(pick(r))
+
+
+class TestVerdict(unittest.TestCase):
+    def case(self, polished=0.05, auroc=0.97, verdict="better", polished_all=0.05, fpr5=0.04):
+        def m(a, p, f):
+            b = {"auroc": a, "tpr1": 0.8, "fpr1": 0.0, "fpr5": f}
+            return {"polished": p, "raid_slice": b, "detectrl": b}
+        pair = {"detectrl": {"auroc": {"verdict": verdict}}}
+        return rule({"LIVE": m(0.96, 0.06, 0.04), "NEW": m(auroc, polished, fpr5)}, polished_all, pair)
+
+    def test_each_rule_can_fail_alone(self):
+        self.assertTrue(self.case()["pass"])
+        for kw in ({"polished": 0.063}, {"polished_all": 0.063}, {"auroc": 0.959},
+                   {"verdict": "narrow gain (unproven)"}, {"fpr5": 0.051}):
+            self.assertFalse(self.case(**kw)["pass"], kw)
 
 
 if __name__ == "__main__":

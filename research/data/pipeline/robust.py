@@ -2,9 +2,14 @@
 
     python -m pipeline.robust choose NAME [NAME ...] [--out reports/robust_choose]
 
+    python -m pipeline.robust verdict NAME --out reports/robust_vs_2026.12.4
+
 Calibrates each variant as 2026.12.4 was (same rows, same thresholds rule, via pipeline.train's own
 functions), reads its scores on the "choose" half of the benchmarks and applies the fixed rule.
 `LIVE` (the saved scores and published thresholds of 2026.12.4) is always the first row.
+
+verdict compares one variant with the live model on the "final" half (section 13.1's three rules),
+then on both halves, MAGE and our own held-out windows, for what got better and worse.
 """
 from __future__ import annotations
 
@@ -171,11 +176,97 @@ def choose(names: list[str], out: str) -> None:
                     + f"\n\nVariants scored: {len(names)}. Chosen: **{best}**.\n")
 
 
+def rule(r: dict, polished_all: float, pair: dict) -> dict:
+    """Section 13.1's verdict. r: {"LIVE": measures, "NEW": measures} on the final half."""
+    o, n = r["LIVE"], r["NEW"]
+    better = [f"{b} {k}" for b, p in pair.items() for k in p if p[k]["verdict"] == "better"]
+    lower = [f"{b} {k}" for b, _ in SETS for k in ("auroc", "tpr1") if n[b][k] < o[b][k]]
+    v = {"1 no lower": not lower, "1 one better": bool(better),
+         "2 polished": n["polished"] <= POLISH_MAX and polished_all <= POLISH_MAX,
+         "3 clean": all(n[b]["fpr1"] <= 0.01 and n[b]["fpr5"] <= 0.05 for b, _ in SETS)}
+    return {"lower": lower, "better": better, "checks": v, "pass": all(v.values())}
+
+
+def verdict(name: str, out: str) -> None:
+    from .bench import academic as A
+    from .bench.compare_reduced import MIN_AUROC, MIN_TPR, markdown, paired
+    from .bench.compare_reduced import verdict as call
+    from .exclude import excluded
+    from .paths import CALIBRATION
+
+    d = SCORES / name
+    cal_lg = pd.read_parquet(d / "cal.parquet").set_index("key").logit
+    c = calibrate(cal_table(), cal_lg)
+    th = {"LIVE": A.thresholds(json.loads(A.cal_path(LIVE).read_text())), "NEW": c["thresholds"]}
+    fin = pd.read_parquet(d / "final.parquet")
+    bx = fin.key.str.count(r"\|") == 2
+    s = text_scores(pd.concat([fin[bx], pd.read_parquet(d / "choose.parquet")]), c["fused"])
+    half = {"final": live_bench("final"), "choose": live_bench("choose")}
+    half["both"] = {b: pd.concat([half["final"][b], half["choose"][b]]) for b in half["final"]}
+
+    def new(B):
+        V = {b: x.assign(fused=x.text_sha1.map(s[b])) for b, x in B.items()}
+        assert all(x.fused.notna().all() for x in V.values())
+        return V
+
+    res = {"models": {"LIVE": [LIVE, LIVE_RUN], "NEW": [name, "robust"]},
+           "thresholds": {k: {str(f): t for f, t in v.items()} for k, v in th.items()}}
+    F, V = half["final"], new(half["final"])
+    m = {"LIVE": measures(F, th["LIVE"]), "NEW": measures(V, th["NEW"])}
+    pol_all = measures(new(half["both"]), th["NEW"])["polished"]
+    pair = {}
+    for b, dm in SETS:
+        x, y = (q[b][(q[b].label == 1) | (q[b].attack == "none")] for q in (F, V))
+        p = paired(x, y, th["LIVE"][0.01], th["NEW"][0.01])
+        p["auroc"]["verdict"] = call(p["auroc"], MIN_AUROC)
+        p["tpr@0.01"]["verdict"] = call(p["tpr@0.01"], MIN_TPR)
+        pair[b] = p
+    res["rule"] = rule(m, pol_all, pair) | {
+        "polished_final": {k: v["polished"] for k, v in m.items()}, "polished_both_new": pol_all,
+        "equal_polish_tpr": {k: equal_polish_tpr(v, m["LIVE"]["polished"]) for k, v in m.items()}}
+    res["paired"] = {f"{b}:{dm} (final half)": {"NEW": pair[b]} for b, dm in SETS}
+    # our own windows: the live model's saved scores against the variant's
+    sc = pd.read_parquet(CALIBRATION / LIVE / "scores.parquet")
+    sc = sc[sc.english.astype(bool) & ~sc.win_id.isin(excluded("own_human"))]
+    lg = pd.concat([cal_lg, fin[~bx].set_index("key").logit])
+    nw = sc[sc.win_id.isin(lg.index)]
+    nw = nw.assign(fused=c["fused"](nw.win_id.map(lg).values))
+    own = {"LIVE": sc[sc.win_id.isin(nw.win_id)], "NEW": nw}
+    res["ours"] = {k: A.ours_rows(x, th[k]) for k, x in own.items()}
+    res["nonacademic"] = {k: A.ours_nonacademic(x[x.split != "calib_x"], th[k])
+                          for k, x in own.items()}
+    L = [f"# {name} against {LIVE}", "", f"Rules: docs section 13.1. Verdict on the final half: "
+         f"**{'pass' if res['rule']['pass'] else 'fail'}**.", "", "```",
+         json.dumps(res["rule"], indent=1), "```", ""]
+    for h in ("final", "both"):
+        B = {"LIVE": half[h], "NEW": new(half[h])}
+        res["bench"] = {k: A.bench_rows(x, th[k]) for k, x in B.items()}
+        res[f"bench_{h}"] = res["bench"]
+        t = markdown(res).split("\n")
+        # the table builder's own title and introduction belong to the large-model report
+        body = t[t.index("## Differences from the first model (paired, 95 % interval)"):]
+        if h == "both":
+            body = body[body.index("## Benchmarks"):]
+            body = body[:body.index("## Our held-out academic text")]
+        L += [f"# {'Final half' if h == 'final' else 'Both halves (the choose half was used to pick)'}",
+              ""] + body
+    res.pop("bench")
+    with open(f"{out}.md", "w") as f:
+        f.write("\n".join(L) + "\n")
+    with open(f"{out}.json", "w") as f:
+        json.dump(res, f, indent=1)
+    print(json.dumps(res["rule"], indent=1))
+    print(f"report -> {out}.md")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("choose")
     c.add_argument("names", nargs="+")
     c.add_argument("--out", default="")
+    v = sub.add_parser("verdict")
+    v.add_argument("name")
+    v.add_argument("--out", required=True)
     a = ap.parse_args()
-    choose(a.names, a.out)
+    choose(a.names, a.out) if a.cmd == "choose" else verdict(a.name, a.out)
