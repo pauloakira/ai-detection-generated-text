@@ -1174,7 +1174,7 @@ Six training runs; 31 new checkpoints and mixes (plus S, A and B as references) 
 the *choose* half. The fixed rule picked `noise30_anchor100_avg_S25`: trained with typos and word
 edits on 30 % of texts and a pull toward the start (strength 100), weights averaged over the second
 half of the run, then mixed 75/25 with the starting weights. Only that one was scored on the
-*final* half. Metered cost: **$3.26** of $5.25. Tables: `reports/robust_choose.md` (choosing),
+*final* half. Metered cost: **$3.27** of $5.25. Tables: `reports/robust_choose.md` (choosing),
 `reports/robust_vs_2026.12.4.md` (verdict).
 
 | Rule (13.1), final half | 2026.12.4 | Chosen variant | |
