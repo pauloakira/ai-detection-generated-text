@@ -1167,3 +1167,61 @@ models were judged on all of these texts, and that is why this step exists.
    (`--freeze-layers`), averaging of the weights along the run (`--avg-from`).
    Added after step 1, before any training: light random typos and word edits on texts of both
    classes (`--noise-p`), because edited AI text is the live model's largest generic gap.
+
+### 13.3 Result (2026-12-12): no variant replaces 2026.12.4
+
+Six training runs; 31 new checkpoints and mixes (plus S, A and B as references) were compared on
+the *choose* half. The fixed rule picked `noise30_anchor100_avg_S25`: trained with typos and word
+edits on 30 % of texts and a pull toward the start (strength 100), weights averaged over the second
+half of the run, then mixed 75/25 with the starting weights. Only that one was scored on the
+*final* half. Metered cost: **$3.26** of $5.25. Tables: `reports/robust_choose.md` (choosing),
+`reports/robust_vs_2026.12.4.md` (verdict).
+
+| Rule (13.1), final half | 2026.12.4 | Chosen variant | |
+|---|---|---|---|
+| 1. RAID AUROC / TPR at 1 % | 0.985 / 84.3 % | 0.983 / 83.8 % | both worse |
+| 1. DetectRL AUROC / TPR at 1 % | 0.959 / 65.0 % | 0.958 / 66.7 % | TPR gain too small to count |
+| 2. Polished human flagged at 1 % (max 6.2 %) | 6.7 % | 6.7 % (both halves: 5.6 %) | over the limit, same as live |
+| 3. Clean human at 1 %, RAID / DetectRL | 0.5 / 0.0 % | 0.0 / 0.1 % | within |
+| 3. Clean human at 5 %, RAID / DetectRL | 4.3 / 0.8 % | 3.8 / 2.2 % | within |
+| Verdict | stays live | **fails rules 1 and 2** | |
+
+The live model would also miss rule 2 on this half; the failure that matters is rule 1. On the
+*choose* half the same variant looked 5.6 points better on DetectRL TPR. On new texts 1.7 points
+were left.
+
+Final half, TPR or flag rate at the 1 % point:
+
+| | 2026.12.4 | Chosen variant |
+|---|---|---|
+| **Better:** AI text with character or word edits | 43.9 % | 59.7 % |
+| **Better:** ChatGPT / Llama-2 in DetectRL | 73.6 / 81.9 % | 83.3 / 87.2 % |
+| **Better:** MAGE SciGen (start was trained on MAGE) | 79.0 % | 84.7 % |
+| **Same:** back-translated AI text | 12.9 % | 13.2 % |
+| **Same:** paraphrased human text, RAID / DetectRL | 8.3 / 0.8 % | 9.0 / 0.8 % |
+| **Worse:** our academic text from unseen fields | 90.8 % | 80.6 % |
+| **Worse:** Claude-instant | 32.5 % | 27.3 % |
+| **Worse:** passages up to 100 words, DetectRL / RAID | 70.0 / 84.4 % | 63.5 / 83.9 % |
+| **Worse:** unedited AI text, DetectRL | 86.9 % | 82.8 % |
+| **Worse:** DIPPER-paraphrased AI text | 79.4 % | 74.0 % |
+| **Worse:** non-academic humans flagged (out of scope) | 3.6 % | 5.9 % |
+
+What the choosing half showed (not a verdict, one seed unless stated):
+
+- **Mixing in starting weights lowers polished-human flags but costs RAID AUROC.** A with 25 % of S:
+  5.6 → 3.8 % flagged, TPR about the same, RAID AUROC 0.985 → 0.983. No mix beat the live model on
+  every number.
+- **Noise raises recall on edited text but flags more polished humans** (5.6 → 8.1–13.8 %). Two seeds
+  of the same recipe gave 11.2 % and 8.1 %, so differences of about 3 points here are noise.
+- **Pulling toward the start, and lower rates for lower layers, did not help** on their own. The second
+  was clearly worse (RAID TPR 85 → 68 %).
+- Mixes with 2026.12.5's weights were no better than mixes with 2026.12.4's.
+
+Limits: each half has about 160 polished human texts, so 6.2 % is 10 texts. DetectRL sources were
+linked by similarity, so a few related texts may sit in different halves. The thresholds rest on
+383 RAID calibration abstracts. The final half has now been used once; the next step needs new
+test texts, or it must count this as a second look.
+
+Weights: `datasets/staging_models/modernbert-ft-robust-20261212` (staging only, no calibration
+folder; its thresholds are in the verdict JSON). The other runs were deleted; their settings are
+in `<SSD>/bench/robust/train_logs/`.
