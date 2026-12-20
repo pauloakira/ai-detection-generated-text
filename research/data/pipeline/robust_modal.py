@@ -23,7 +23,7 @@ Only scores come back, to <SSD>/bench/robust/<name>/<part>.parquet (key, logit).
 
 train runs pipeline.finetune.train once per entry of --runs (keyword arguments of that function;
 "data" picks finetune_reduced, the default, finetune2, or
-finetune2_norewrite from pipeline.stage1), one GPU container each, in parallel.
+finetune2_norewrite from pipeline.stage1, or step2_p / step2_q from pipeline.step2), one GPU container each, in parallel.
 Weights stay on the volume until --mode fetch-weights.
 
 Billing: one GPU container per run, a hard timeout, no retries; nothing starts if the timeout plus
@@ -117,9 +117,10 @@ def prepare() -> dict:
 
 @app.function(image=image, cpu=4, memory=16384, timeout=PREP_TIMEOUT_S, retries=0,
               volumes={"/rob": vol, "/bench": bench})
-def prepare_dev() -> dict:
+def prepare_dev(extra: bool = False) -> dict:
     """Stage 1 (docs section 14.7): our calibration windows plus the choosing part of DetectRL's
-    never-scored arXiv texts. The rest of those sources is counted, not tokenised or scored."""
+    never-scored arXiv texts. The rest of those sources is counted, not tokenised or scored.
+    extra (section 14.9): also step 2's polished calibration texts and the benchmarks' choose half."""
     import pandas as pd
     from transformers import AutoTokenizer
 
@@ -131,6 +132,20 @@ def prepare_dev() -> dict:
     vol.reload()
     own = pd.read_parquet("/rob/in/windows.parquet")
     rows = [own[own.part == "cal"].rename(columns={"win_id": "key"})[["key", "part", "text"]]]
+    if extra:
+        rows.append(pd.read_parquet("/rob/in/extra.parquet").rename(columns={"win_id": "key"}))
+        sp = pd.read_parquet("/rob/in/split.parquet")
+        for b, sc in sp[(sp.part == "choose") & sp.bench.isin(["raid_slice", "detectrl"])
+                        ].groupby("bench"):
+            d = pd.read_parquet(f"/bench/data/{TAG}/{b}.parquet", columns=["text_sha1", "text"])
+            d = d[d.text_sha1.isin(sc.text_sha1)].drop_duplicates("text_sha1")
+            assert len(d) == sc.text_sha1.nunique(), f"{b}: texts missing on the volume"
+            d = d.reset_index(drop=True)
+            w = split_windows(d.text)
+            rows.append(pd.DataFrame({
+                "key": [f"{b}|{s}|{i}" for s, i in zip(d.text_sha1.values[w.tix.values],
+                                                       w.groupby("tix").cumcount())],
+                "part": "choose", "text": w.text.values}))
     seen = set(pd.read_parquet(f"/bench/data/{TAG}/detectrl.parquet",
                                columns=["text_sha1"]).text_sha1)
     d = texts_of(fetch_master(), seen)
@@ -258,7 +273,7 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
          with_cal: bool = True, runs: str = "", save_weights: bool = False, dest: str = ""):
     from .paths import DATASETS, SSD, WINDOWS
 
-    if mode in ("prepare", "prepare-dev"):
+    if mode in ("prepare", "prepare-dev", "prepare-step2"):
         ceiling = PREP_TIMEOUT_S * (4 * CPU_PRICE + 16 * MEM_PRICE)
         if ceiling > max_usd:
             raise SystemExit(f"ceiling ${ceiling:.2f} above --max-usd: nothing started")
@@ -270,10 +285,13 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
             with vol.batch_upload(force=True) as up:
                 up.put_file(f"{tmp}/w.parquet", "/in/windows.parquet")
                 up.put_file(str(SSD / "bench" / "robust_split.parquet"), "/in/split.parquet")
-                if mode == "prepare-dev":
+                if mode == "prepare-step2":
+                    up.put_file(str(DATASETS / "step2" / "extra_windows.parquet"),
+                                "/in/extra.parquet")
+                if mode != "prepare":
                     up.put_file(str(SSD / "bench" / "leak_index_2026.12.5.npz"),
                                 "/in/leak_index.npz")
-        r = prepare_dev.remote() if mode == "prepare-dev" else prepare.remote()
+        r = prepare.remote() if mode == "prepare" else prepare_dev.remote(mode == "prepare-step2")
         print(f"[robust] windows per part: {r}")
         return
     if mode == "fetch-weights":

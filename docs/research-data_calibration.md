@@ -1470,3 +1470,49 @@ no Poe points.
 **Step 2 passes if** a variant flags ≤ 5.0 % of polished human texts on the choosing part at the 1 %
 point, and catches at least 3 points more edited AI text than the live model (same kinds, mean).
 Otherwise stop: no test set is bought, and 2026.12.4 stays. The final 1,800 sources are still unscored.
+
+### 14.9 Step 2 rules, fixed before any run (2026-12-20)
+
+The user approved step 2 only: up to **150,000 Poe points and $3.00 of Modal**. They also confirmed
+that human text fully rewritten by an LLM is left out of training. Code: `pipeline/step2.py` and
+`pipeline/step2_modal.py`. The Poe run stops itself at 144,000 points.
+
+**Data**, as in section 14.3 without DIPPER:
+
+| | Human | AI |
+|---|---|---|
+| Original abstract / AI abstract from its title | 1,000 | 1,000 |
+| Polished, same paper, same model, same prompt | 1,000 | 1,000 |
+| Back-translated through Chinese (MADLAD-400-3B for half, OPUS-MT for half) | 500 | 500 |
+| Typos, synonyms, or both | 300 | 300 |
+| AI text with a quarter human sentences | – | 400 |
+
+Another 400 polished human abstracts from calibration-split papers are used only for thresholds. All
+papers are unused peS2o papers dated up to 2021. 40 % come from computer science, physics,
+mathematics and engineering, because the benchmarks' academic texts are mostly arXiv. Papers that
+nearly copy a benchmark text (RAID, MAGE, all 2,800 DetectRL sources) or our own calibration or test
+texts are dropped before anything is bought.
+
+**Four training runs**, 2026.12.5's recipe, seeds 13 and 14:
+
+| Recipe | Data |
+|---|---|
+| P | the live model's fine-tuning data (minus the overlap texts) + the new texts |
+| Q | 2026.12.5's data without the rewrites + the new texts |
+
+Q tests whether the new texts undo the harm that stage 1 could not explain. **Six variants** are
+scored: the four runs, and for each recipe the mean of its two seeds mixed with 25 % of the starting
+detector. In step 4 that mix lowered false flags on polished human text at no training cost.
+
+**Threshold.** Set as before from clean human calibration text. For the new models the 1 % point must
+also flag at most 5 % of the 400 polished calibration abstracts. The live model keeps its own
+thresholds. The result without this extra limit is reported too.
+
+**Pass rule, unchanged from section 14.8.** On the 871 polished human texts of the choosing part, at
+the 1 % point: at most 5.0 % flagged, and edited AI text (mean of six kinds) caught at least 3 points
+more than by the live model, which catches 46.4 %. If several pass, the one that catches most wins.
+If none passes, stop.
+
+Picking the best of six on the same texts flatters the winner a little. Only step 3 could remove
+that. Also reported, without being part of the rule: both seeds of each recipe, every model at the
+live model's false-flag rate, and RAID's choose half. The 1,800 final sources stay unscored.
