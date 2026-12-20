@@ -41,7 +41,7 @@ from .bench.budget import CPU_PRICE, MEM_PRICE, gpu_rate
 
 TIMEOUT_MIN = int(os.environ.get("RB_TIMEOUT_MIN", 20))
 STARTUP_TIMEOUT_S = 300
-PREP_TIMEOUT_S = 20 * 60
+PREP_TIMEOUT_S = int(os.environ.get("RB_PREP_TIMEOUT_MIN", 20)) * 60
 VOLUME = "aidetect-robust"
 TAG = "full-rs100000"
 S_REPO, S_REV = "GeorgeDrayson/modernbert-ai-detection", "08f218f1d05791ad99c26ede421f69c781a50360"
@@ -54,7 +54,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
                          "numpy>=1.26", "scikit-learn==1.9.1", "safetensors", "joblib>=1.4",
                          "scipy>=1.13")
          .env({"HF_HOME": "/tmp/hf", "TOKENIZERS_PARALLELISM": "true",
-               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN)})
+               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN), "RB_PREP_TIMEOUT_MIN": str(PREP_TIMEOUT_S // 60)})
          .add_local_python_source("pipeline"))
 vol = modal.Volume.from_name(VOLUME, create_if_missing=True)
 bench = modal.Volume.from_name("aidetect-bench")

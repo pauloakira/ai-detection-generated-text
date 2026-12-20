@@ -1577,3 +1577,35 @@ room to trade. Step 4 showed that averaging weights moves a model along that tra
 (similarity below 0.4). One translation job ran out of GPU memory and was repeated ($0.11). The first
 Poe pilot's texts were discarded (about 9,100 points).
 
+
+### 14.11 Step 3, first part: blend rules, fixed before any run (2026-12-20)
+
+The user approved **the blend check only**: about $0.30 of Modal and no Poe points. The code stops
+at **$0.50**. Buying test set B and the final scoring are not approved. Code:
+`pipeline/step2.py` (`blend-report`) and `pipeline/robust_modal.py` (`--mode score`).
+
+**Blends.** Weight averages of P14 and the live model's weights (2026.12.4), no training. Four
+blends, named by P14's share: **PA25, PA50, PA65, PA80**. Thresholds are set as in section 14.9,
+including the limit of 5 % on our 333 polished calibration abstracts. The live model keeps its own
+thresholds.
+
+**Pass rule.** It includes every rule of section 14.4 that can be read on the choosing part:
+DetectRL's 871 polished human texts and RAID's choose half. All at the 1 % point unless stated,
+and all against the live model:
+
+1. Polished human flagged ≤ 5.0 %. This is section 14.4's margin for the choosing part, which
+   protects the 6.2 % limit on the final test.
+2. Edited AI (mean of six kinds) at least 5 points higher, with a 95 % interval above zero
+   (paired by paper).
+3. Unedited AI at most 3 points lower.
+4. RAID: AUROC at most 0.005 lower, and AI caught at most 3 points lower.
+5. RAID human flagged ≤ 1 % at the 1 % point and ≤ 5 % at the 5 % point, or the live model's
+   own rate if that is higher.
+
+Of the blends that pass every check, the one catching most edited AI wins. If none passes, step 3
+stops and 2026.12.4 stays live. Our unseen fields and set B cannot be read on the choosing part, so
+they stay for the final test.
+
+**Bias.** Choosing among four blends on the same texts flatters the winner, as in step 2. The live
+model and P14 are reported for reference. For unedited, polished and back-translated AI, every
+generator is reported. The final-test texts stay unscored.
