@@ -35,10 +35,11 @@ from .splits import UNSEEN_FIELDS, base_split
 OUT = DATASETS / "step2"
 SEED = 51
 CUTOFF = "2021-12-31"
-MODELS = ["gpt-4o-mini", "llama-3.3-70b", "mistral-7b-v0.3-di", "claude-haiku-5.5",
-          "gemini-3.8-flash", "gpt-5.4-mini"]
-MODEL_OPTS = {"gemini-3.8-flash": {"reasoning_effort": "minimal"},
-              "claude-haiku-5.5": {"reasoning_effort": "minimal"}}
+# 2026-12-20 pilot: mistral-7b-v0.3 answered HTTP 500 and gemini-3.8-flash billed hidden reasoning
+# (up to 1,932 points for one call); llama-4-maverick and gemma-4-26b took their places
+MODELS = ["gpt-4o-mini", "llama-3.3-70b", "llama-4-maverick", "claude-haiku-5.5",
+          "gemma-4-26b-a4b", "gpt-5.4-mini"]
+MODEL_OPTS = {"claude-haiku-5.5": {"reasoning_effort": "minimal"}}
 N_TRAIN, N_CAL, RESERVE = 1000, 400, 1.15
 # the benchmarks' academic texts are mostly arXiv: 40 % from these fields, the rest from all others
 ARXIV_LIKE, ARXIV_SHARE = {"computer_science", "physics", "mathematics", "engineering"}, 0.40
@@ -51,18 +52,18 @@ PASS_POLISHED, PASS_GAIN = 0.05, 0.03
 
 GEN = ["Given the academic article title, write an academic article abstract with {n} sentences.\n"
        "Title: {title}\nAbstract:",
-       "Write the abstract for the academic paper titled \"{title}\".",
+       "Write the abstract for the academic paper titled \"{title}\". Output only the abstract.",
        "Write an abstract of about {w} words for a paper called \"{title}\". Output only the "
        "abstract."]
 POLISH = ["Given the article abstract, polish the writing to meet the academic abstract style with "
           "{n} sentences, improve the spelling, grammar, clarity, concision and overall "
-          "readability.\nAbstract: {src}",
+          "readability. Output only the polished abstract.\nAbstract: {src}",
           "Polish this abstract for submission to a journal. Improve clarity, flow and grammar, and "
           "keep the content. Return only the polished abstract.\n\n{src}",
           "I am not a native English speaker. Please improve the English of my abstract so that it "
-          "reads like a published paper.\n\n{src}",
+          "reads like a published paper. Output only the abstract.\n\n{src}",
           "Edit the following abstract to make it clearer and more concise, in formal academic "
-          "English, about {n} sentences long:\n\n{src}"]
+          "English, about {n} sentences long. Output only the abstract.\n\n{src}"]
 
 
 def _h(*parts) -> int:
@@ -281,7 +282,12 @@ def texts() -> pd.DataFrame:
     ok = (n >= 40) & ~odd & ~(d.sim < MIN_SIM)
     print(f"[step2] kept {ok.sum()}/{len(d)}; dropped short {(n < 40).sum()}, chat {odd.sum()}, "
           f"similarity < {MIN_SIM}: {d[d.sim < MIN_SIM].kind.value_counts().to_dict()}")
-    return d[ok].reset_index(drop=True)
+    d = d[ok]
+    # a polish is kept for training only with its twin: the same paper's other text, same tool
+    pol = d.kind.str.startswith("polish") & (d.split == "train")
+    alone = pol & (d[pol].groupby("id").kind.transform("nunique").reindex(d.index) < 2)
+    print(f"[step2] polishes left without their twin, dropped: {int(alone.sum())}")
+    return d[~alone].reset_index(drop=True)
 
 
 def derive() -> None:

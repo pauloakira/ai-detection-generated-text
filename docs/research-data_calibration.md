@@ -1516,3 +1516,14 @@ If none passes, stop.
 Picking the best of six on the same texts flatters the winner a little. Only step 3 could remove
 that. Also reported, without being part of the rule: both seeds of each recipe, every model at the
 live model's false-flag rate, and RAID's choose half. The 1,800 final sources stay unscored.
+
+**Changes after the Poe pilot, before any training (2026-12-20).**
+
+- mistral-7b-v0.3 is down on Poe (HTTP 500) and gemini-3.8-flash billed hidden reasoning, up to 1,932
+  points for one call. llama-4-maverick and gemma-4-26b replace them.
+- Every polish prompt now also asks for the abstract only: gemma offered several versions.
+- If a human text's polish is dropped for falling below 0.4 similarity (about one in five), the AI
+  text's polish from the same paper is dropped too. This keeps rule 2 of section 14.3. The training
+  set therefore has fewer polished texts than planned.
+- The new polish matches DetectRL's strength: median similarity 0.58 in the pilot, DetectRL 0.57,
+  2026.12.5 0.96.
