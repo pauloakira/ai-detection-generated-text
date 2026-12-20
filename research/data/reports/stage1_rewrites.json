@@ -1,0 +1,208 @@
+{
+ "verdict": {
+  "verdict": "confirmed",
+  "mean_drop": 0.05396096440872561,
+  "drops": [
+   0.05625717566016075,
+   0.051664753157290466
+  ],
+  "control_minus_live": 0.11997703788748564,
+  "explained": 0.44976076555023936,
+  "drop_at_80_recall": 0.0711825487944891
+ },
+ "n": {
+  "adversarial_character_word_human": 871,
+  "adversarial_word_human": 871,
+  "paraphrase_polish_human": 871,
+  "paraphrase_dipper_human": 869,
+  "paraphrase_back_translation_human": 865,
+  "adversarial_character_human": 861,
+  "paraphrase_back_translation_llm": 820,
+  "prompt_few_shot": 810,
+  "paraphrase_polish_llm": 805,
+  "adversarial_character_llm": 804,
+  "prompt_SICO": 799,
+  "adversarial_word_llm": 796,
+  "paraphrase_dipper_llm": 786,
+  "adversarial_character_word_llm": 783,
+  "direct_prompt": 716,
+  "abstract": 345
+ },
+ "models": {
+  "A": {
+   "thresholds": {
+    "0.01": 0.9858586124676404,
+    "0.05": 0.9714045600082907
+   },
+   "polished@1": 0.06659012629161883,
+   "polished@5": 0.25832376578645233,
+   "polished_at_80_recall": 0.0539609644087256,
+   "auroc_ai_vs_polished": 0.9247974780160221,
+   "edited_ai@1": 0.463602168135925,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.3917910447761194,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.5185185185185185,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.23618090452261306,
+    "direct_prompt": 0.8226256983240223,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.11585365853658537,
+    "paraphrase_dipper_human": 0.028768699654775604,
+    "paraphrase_dipper_llm": 0.7900763358778626,
+    "paraphrase_polish_human": 0.06659012629161883,
+    "paraphrase_polish_llm": 0.7291925465838509,
+    "prompt_SICO": 0.7959949937421777,
+    "prompt_few_shot": 0.5703703703703704
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.08530805687203792,
+    "Claude-instant": 0.0625,
+    "Google-PaLM": 0.04184100418410042,
+    "Llama-2-70b": 0.07981220657276995
+   }
+  },
+  "B": {
+   "thresholds": {
+    "0.01": 0.9873886785842121,
+    "0.05": 0.9800194435260213
+   },
+   "polished@1": 0.182548794489093,
+   "polished@5": 0.330654420206659,
+   "polished_at_80_recall": 0.1997703788748565,
+   "auroc_ai_vs_polished": 0.8684649378804303,
+   "edited_ai@1": 0.40159100246933094,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.25497512437810943,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.38697318007662834,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.21231155778894473,
+    "direct_prompt": 0.7835195530726257,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.06707317073170732,
+    "paraphrase_dipper_human": 0.03222094361334868,
+    "paraphrase_dipper_llm": 0.7900763358778626,
+    "paraphrase_polish_human": 0.182548794489093,
+    "paraphrase_polish_llm": 0.698136645962733,
+    "prompt_SICO": 0.8085106382978723,
+    "prompt_few_shot": 0.5641975308641975
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.2796208530805687,
+    "Claude-instant": 0.18269230769230768,
+    "Google-PaLM": 0.08786610878661087,
+    "Llama-2-70b": 0.19248826291079812
+   }
+  },
+  "ctrl_s14": {
+   "thresholds": {
+    "0.01": 0.9853298850049393,
+    "0.05": 0.9662386085400579
+   },
+   "polished@1": 0.19058553386911595,
+   "polished@5": 0.33639494833524686,
+   "polished_at_80_recall": 0.22388059701492538,
+   "auroc_ai_vs_polished": 0.8690766729310047,
+   "edited_ai@1": 0.4601291845058684,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.3706467661691542,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.5197956577266922,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.2449748743718593,
+    "direct_prompt": 0.7835195530726257,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.09146341463414634,
+    "paraphrase_dipper_human": 0.04487917146144994,
+    "paraphrase_dipper_llm": 0.8307888040712468,
+    "paraphrase_polish_human": 0.19058553386911595,
+    "paraphrase_polish_llm": 0.7031055900621118,
+    "prompt_SICO": 0.8110137672090113,
+    "prompt_few_shot": 0.5814814814814815
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.3033175355450237,
+    "Claude-instant": 0.16826923076923078,
+    "Google-PaLM": 0.08368200836820083,
+    "Llama-2-70b": 0.22065727699530516
+   }
+  },
+  "norw_s13": {
+   "thresholds": {
+    "0.01": 0.9847251742942025,
+    "0.05": 0.9754683118700486
+   },
+   "polished@1": 0.12629161882893225,
+   "polished@5": 0.269804822043628,
+   "polished_at_80_recall": 0.1423650975889782,
+   "auroc_ai_vs_polished": 0.8910638577631823,
+   "edited_ai@1": 0.4320230002441639,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.30223880597014924,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.4610472541507024,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.2449748743718593,
+    "direct_prompt": 0.7863128491620112,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.08536585365853659,
+    "paraphrase_dipper_human": 0.03222094361334868,
+    "paraphrase_dipper_llm": 0.8053435114503816,
+    "paraphrase_polish_human": 0.12629161882893225,
+    "paraphrase_polish_llm": 0.6931677018633541,
+    "prompt_SICO": 0.7797246558197747,
+    "prompt_few_shot": 0.5530864197530864
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.17535545023696683,
+    "Claude-instant": 0.09615384615384616,
+    "Google-PaLM": 0.07112970711297072,
+    "Llama-2-70b": 0.16901408450704225
+   }
+  },
+  "norw_s14": {
+   "thresholds": {
+    "0.01": 0.9855874950150909,
+    "0.05": 0.9721115229937963
+   },
+   "polished@1": 0.13892078071182548,
+   "polished@5": 0.2904707233065442,
+   "polished_at_80_recall": 0.13892078071182548,
+   "auroc_ai_vs_polished": 0.8909403883034335,
+   "edited_ai@1": 0.5052079419028256,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.47139303482587064,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.5977011494252874,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.3065326633165829,
+    "direct_prompt": 0.7988826815642458,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.11951219512195121,
+    "paraphrase_dipper_human": 0.05293440736478711,
+    "paraphrase_dipper_llm": 0.8193384223918575,
+    "paraphrase_polish_human": 0.13892078071182548,
+    "paraphrase_polish_llm": 0.7167701863354037,
+    "prompt_SICO": 0.8147684605757196,
+    "prompt_few_shot": 0.5814814814814815
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.2037914691943128,
+    "Claude-instant": 0.125,
+    "Google-PaLM": 0.07531380753138076,
+    "Llama-2-70b": 0.1596244131455399
+   }
+  }
+ }
+}
