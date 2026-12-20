@@ -24,6 +24,7 @@ class Step2(unittest.TestCase):
         assert S.clean(f"Here is the polished abstract:\n\n**Abstract:** {H}\n\nNote: I fixed it.") == H
         assert S.clean(H) == H
         assert S.clean(f"Abstract: {H}") == H
+        assert S.clean(f"Title: Bees in Northern Fields\n\nAbstract: {H}") == H
 
     def test_mix_swaps_a_quarter(self):
         m = S.sentences(S.mix_human(A, H, np.random.default_rng(1)))

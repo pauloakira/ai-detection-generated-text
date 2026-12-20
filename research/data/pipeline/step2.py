@@ -176,6 +176,7 @@ def clean(text: str) -> str:
     t = re.sub(r"\s+", " ", " ".join(ps)).strip()
     t = re.sub(r"(?i)^(sure|certainly|of course)[^:.!]{0,80}[:.!]\s*", "", t)
     t = re.sub(r"(?i)^here('s| is)[^:]{0,120}:\s*", "", t)
+    t = re.sub(r"^(?:Title: )?[^.]{10,250}? Abstract: ", "", t)        # the title repeated first
     return re.sub(r"(?i)^(polished |revised )?abstract\s*[:.\-]\s*", "", t).strip(" \"")
 
 
@@ -209,7 +210,7 @@ def run(limit: int | None, cap: int, workers: int) -> None:
         try:
             a = call(f"{base}/chat/completions", key, {
                 "model": r.model, "messages": [{"role": "user", "content": msg}],
-                "max_tokens": 1500, "temperature": temp, **MODEL_OPTS.get(r.model, {})})
+                "max_tokens": 3500, "temperature": temp, **MODEL_OPTS.get(r.model, {})})
             c = a["choices"][0]
             text = (c["message"].get("content") or "").strip()
             if c.get("finish_reason") not in ("stop", None) or not text:
@@ -217,7 +218,7 @@ def run(limit: int | None, cap: int, workers: int) -> None:
         except Exception as e:  # noqa: BLE001 - one failed text must not lose the rest
             with lock:
                 errs.append(f"{r.kind}/{r.model}: {str(e)[:120]}")
-                if len(errs) >= 40:
+                if len(errs) >= 120:
                     stop.set()
             return
         row = {"task_id": r.task_id, "kind": r.kind, "id": r.id, "model": r.model, "prompt": i,
@@ -318,6 +319,8 @@ def build() -> None:
 
     t = pd.read_parquet(OUT / "texts.parquet")
     m = pd.read_parquet(OUT / "from_modal.parquet")
+    # OPUS leaves its tokeniser's spaces ("Earth ' s")
+    m["text"] = m.text.str.replace(r"(?<=\w) ?' ?(s|t|re|ve|ll|d)\b", r"'\1", regex=True)
     src = pd.read_parquet(OUT / "to_modal.parquet").set_index(["id", "label"]).text
     m["sim"] = [similarity(x, src[(i, y)]) for x, i, y in zip(m.text, m.id, m.label)]
     print(m.groupby(["job", "label"]).sim.describe()[["count", "25%", "50%", "75%"]].to_string())
