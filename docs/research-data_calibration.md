@@ -1225,3 +1225,182 @@ test texts, or it must count this as a second look.
 Weights: `datasets/staging_models/modernbert-ft-robust-20261212` (staging only, no calibration
 folder; its thresholds are in the verdict JSON). The other runs were deleted; their settings are
 in `<SSD>/bench/robust/train_logs/`.
+
+## 14. Plan: benchmark-style training data (roadmap step 1; not run, needs spend approval)
+
+Written 2026-12-19. Nothing here was run on Modal or bought on Poe. It uses the benchmarks' public
+code, files already on the SSD and free price lists.
+
+**Asked for:** up to **$1.50 of Modal** for stage 1, then up to **300,000 Poe points and $8.00 of
+Modal** for stages 2 and 3, only if stage 1 says go.
+
+### 14.1 What went wrong in 2026.12.5
+
+Word similarity between a text and its edited version (1 = unchanged; word-sequence match):
+
+| Edited text | Label | Median | Middle half |
+|---|---|---|---|
+| DetectRL polished human (244 arXiv texts matched to their original) | **human** | 0.57 | 0.48–0.65 |
+| DetectRL back-translated human (243 matched) | human | 0.49 | 0.44–0.53 |
+| DetectRL DIPPER human (249 matched) | human | 0.59 | 0.52–0.65 |
+| Our 2026.12.5 polish (806) | human | 0.96 | 0.93–0.98 |
+| Our 2026.12.5 rewrite of human text (410) | **AI** | 0.45 | 0.34–0.53 |
+| Our 2026.12.5 back-translation (403) | AI | 0.87 | 0.83–0.90 |
+
+- Our polish barely changed the text, so it taught nothing about DetectRL's polish.
+- Human text rewritten by an LLM was labelled AI, at an edit strength that overlaps what DetectRL
+  labels human. This probably caused the rise in flagged polished humans (6.2 → 14.6 %). It is not
+  proven; stage 1 tests it.
+- Our back-translation used strong LLMs and came back nearly unchanged. DetectRL's came back from
+  Google Translate with translation errors.
+
+### 14.2 How the benchmarks make these texts
+
+Sources: DetectRL ([paper](https://arxiv.org/abs/2410.23746),
+[code](https://github.com/NLP2CT/DetectRL) at `3472f0a`, `Data_Generation/`) and RAID
+([paper](https://arxiv.org/abs/2405.07940), [code](https://github.com/liamdugan/raid) at `411875b`,
+`generation/adversarial/`). Settings below were read in the code unless marked "paper".
+
+| Kind | How it was made | Can we make it? |
+|---|---|---|
+| LLM polish (DetectRL only) | One prompt: polish to "academic abstract style" with the same number of sentences, improving spelling, grammar, clarity, concision and readability. Applied to human and AI text. The polisher is the model that wrote the paired AI text: GPT-3.5-turbo, Llama-2-70b-chat, Claude-instant-1.2 or PaLM-2, 700 sources each | **Prompt: yes.** Models: not on Poe's list today. Llama-2-70b has open weights behind a licence form; the other three are closed. Current models stand in |
+| Back-translation (DetectRL only) | Google Translate web page, English → Chinese → English | **Close, not exact.** Poe lists no translator, and we will not scrape the page. Open translators MADLAD-400-3B and OPUS-MT on Modal, same pivot |
+| Paraphrase, RAID | DIPPER 11B, lexical 60, order 0, 3 sentences at a time, sampling with top-p 0.75, earlier output as context | **Yes**, on Modal (Apache-2.0 weights) |
+| Paraphrase, DetectRL | Same model, lexical 40, order 40, greedy, first sentence used only as context and dropped from the output | **Yes**, on Modal |
+| Character / word edits | DetectRL: TextAttack's DeepWordBug, TextFooler, TextBugger. RAID: 11 attacks, e.g. synonyms 50 %, misspelling 20 % | **Yes**, CPU |
+| Mixed text (DetectRL) | A quarter of the sentences swapped. AI text with human sentences stays AI; human text with AI sentences stays human. Another kind shuffles sentences from four LLMs (AI) | **Yes**, free |
+| Prompt attacks (DetectRL) | Three similar abstracts as examples; or "describe how humans write, then write like that" | Yes, on Poe. Left for roadmap step 2 |
+| Plain AI abstracts | From the title only. RAID: 11 models, greedy and sampled, with and without repetition penalty (paper) | Prompt yes. RAID's older open models are left for step 2 |
+
+RAID has no LLM polish and no back-translation.
+
+### 14.3 Data plan
+
+**Rule 1: the label says who wrote the content, not who edited it.** Human text stays human after
+polish, paraphrase, translation or typos. AI text stays AI after the same edits.
+
+**Rule 2: every edit is applied to a human text and an AI text from the same paper**, by the same
+tool. The edit itself then says nothing about the label. 2026.12.5 broke this rule.
+
+**Where the line is.** "Polish" prompts give human at any similarity ≥ 0.4. Below 0.4, or when the
+prompt asks for a rewrite in the model's own words, the text is **left out of training**, not
+labelled AI. The 410 rewrites from 2026.12.5 are dropped. The price: the detector will not be taught
+to catch human text fully rewritten by an LLM. **This is a product choice for the user to confirm.**
+
+Human sources: unused dated peS2o papers (created ≤ 2021-12-31), already on the SSD: 40,024 in the
+train split, 22,475 calibration, 26,836 test. No download to the Mac.
+
+| Training data (train-split papers) | Human | AI | Made with |
+|---|---|---|---|
+| Originals: paper abstract / AI abstract from its title | 1,000 | 1,000 | Poe |
+| Polish: DetectRL's prompt for half, three reworded versions for the rest | 1,000 | 1,000 | Poe |
+| DIPPER, half at RAID's and half at DetectRL's settings | 500 | 500 | Modal |
+| Back-translation through Chinese, two translators | 500 | 500 | Modal |
+| Character / word edits | 300 | 300 | Modal CPU |
+| AI text with a quarter human sentences | – | 400 | free |
+| **Total: 7,000** | **3,300** | **3,700** | |
+
+Another 400 polished human texts from calibration-split papers help set the threshold.
+
+Training generators, equal shares: gpt-4o-mini, llama-3.3-70b, mistral-7b-v0.3, claude-haiku-5.5,
+gemini-3.8-flash, gpt-5.4-mini. qwen3.8-flash is dropped (it spent thousands of hidden tokens per
+text). Never trained on: grok-4.3 and deepseek-v4-flash, which write the new test set.
+
+Kept out of training: all RAID, DetectRL and MAGE test texts, **all of DetectRL's training files
+too**, and the overlap texts in `manifests/pretrain_overlap_excluded.csv`. The near-duplicate check
+of section 11 runs against all of them before training.
+
+### 14.4 An untouched test set
+
+**A. DetectRL's unused part.** `arxiv_2800.json` holds 2,800 arXiv abstracts with every edited
+version. Only 252 of the polished human versions were in the test files we scored, so about **2,548
+have never been scored or trained on**. Sources are split by id: 1,000 for choosing, 1,800 for one
+final scoring. Every text already scored is removed by hash, leaving about 910 and 1,640 polished
+humans. Most of the *unedited* human originals (2,558 of 2,800) were scored before, so clean-human
+rates come from set B.
+
+**B. Our own set, from test-split papers**, made with the methods above by the two held-out
+generators: 1,000 human originals, 1,000 polished humans, 600 AI abstracts, 400 polished AI; DIPPER
+and back-translation on 300 human and 300 AI each. Scored once, at the end. It shows whether a gain
+holds for current models and not only for DetectRL's 2023 models.
+
+RAID has no unused labelled abstracts on our test side, so it is only a check for losses.
+
+**How many polished humans make the 6.2 % limit meaningful?** Chance of passing "at most 6.2 %
+flagged", by the model's true rate:
+
+| Texts | 95 % interval at 6.2 % | True 5 % | True 6.2 % | True 8 % | True 10 % |
+|---|---|---|---|---|---|
+| 160 (step 4) | 2.6–10.4 % | 72 % | 46 % | **17 %** | 4 % |
+| 500 | 4.3–8.7 % | 91 % | 55 % | 8 % | 0.2 % |
+| 1,000 (set B) | 4.8–7.9 % | 96 % | 53 % | 2 % | 0 % |
+| 1,640 (set A, final) | 5.1–7.5 % | 98 % | 53 % | 0.4 % | 0 % |
+
+**At least 1,000 are needed.** A model exactly at the limit is always a coin toss, so variants must
+show 5 % or less while choosing.
+
+**Success rule, fixed now.** At most six variants, chosen on set A's choosing part and RAID's
+*choose* half. Eligible: polished humans ≤ 5.0 % at the 1 % point. The highest mean recall on edited
+AI text wins. That one model is scored once on final A and on B, against 2026.12.4. It may be
+proposed for publishing only if **all** hold:
+
+1. Polished humans flagged at the 1 % point: ≤ 6.2 % on A **and** on B, separately. The limit does
+   not move if the live model turns out to exceed it.
+2. Recall at the 1 % point on edited AI text (mean of polish, DIPPER, back-translation, character and
+   word edits): at least 5 points better on A, 95 % paired interval above zero, and not lower on B.
+3. Nothing important lost: unedited AI text on A, RAID AUROC and TPR, and our unseen fields each
+   within 3 points (AUROC within 0.005) of the live model.
+4. Clean humans: ≤ 1 % and ≤ 5 % at the two points on B and RAID, or the live model's own rate if
+   higher.
+
+### 14.5 Stages and cost
+
+Poe points per text come from token use in 2026.12.5, scaled to the 340,845 points metered then.
+Models not used before are priced from Poe's public list. Modal rates: L4 $1.06/h (measured,
+container included), A100-40GB about $2.50/h (list price plus CPU and memory). DIPPER's speed is an
+assumption (1–2 s per text) until the pilot.
+
+| Stage and job | Poe expected | Poe worst | Modal expected | Modal worst |
+|---|---|---|---|---|
+| **1. Is the diagnosis right?** Live model on A's choosing part; 2026.12.5's data retrained without the rewrites, two seeds | 0 | 0 | $0.90 | $1.50 |
+| **2. Pilot**, 5 % of each job below (included in stage 3's figures) | – | – | – | – |
+| **3a. Test set B** (2,000 texts) | 127,000 | 178,000 | – | – |
+| **3b. Training and calibration texts** (3,400 texts) | 119,000 | 167,000 | – | – |
+| 3c. DIPPER, 1,600 texts, A100 | – | – | $2.50 | $5.00 |
+| 3d. Back-translation, 1,600 texts, L4 | – | – | $0.50 | $1.10 |
+| 3e. Character / word edits and near-duplicate check, CPU | – | – | $0.15 | $0.40 |
+| 3f. Four to six training runs, L4 | – | – | $1.50 | $2.40 |
+| 3g. Scoring for choosing, then the final once | – | – | $0.90 | $1.50 |
+| **Total** | **246,000** | **345,000** | **$6.45** | **$11.90** |
+
+| Recommended cap | Poe points | Modal |
+|---|---|---|
+| Stage 1 | 0 | **$1.50** |
+| Stages 2 and 3 | **300,000** (test set 150,000; training 150,000) | **$8.00** (DIPPER $4.00; the rest $4.00) |
+| **All** | **300,000** | **$9.50** |
+
+The balance is 519,900 points (2026-12-19), so 219,900 stay. Caps are below the worst case on
+purpose: a job that reaches its cap stops with fewer texts. Polished humans for set B are made first,
+because the limit needs them.
+
+**Go / stop after stage 1.** Go if dropping the rewrites brings polished humans at least 4 points
+below 2026.12.5 on the choosing part. If not, the diagnosis is wrong and stages 2 and 3 are planned
+again before any Poe spend.
+
+**Cheaper version:** leave out DIPPER, the costliest Modal job. Expected Modal falls to about $3.95.
+DIPPER is the benchmarks' main paraphraser, but the live model already catches 79 % of it in
+DetectRL, so back-translation (about 10 %) matters more.
+
+### 14.6 Risks
+
+| Risk | What the plan does |
+|---|---|
+| **Our style does not transfer again** (2026.12.5) | Uses the benchmarks' own prompt, paraphraser and pivot language; edits both labels alike; stage 1 tests the cause first; choosing is on real DetectRL texts |
+| More edited human text in training lowers recall on real AI text | Human and AI edits are paired; rule 3 blocks a loss |
+| Fitting DetectRL's habits instead of a general skill | No DetectRL text is trained on; set B uses other models and papers |
+| Old polishers (GPT-3.5, PaLM-2, Claude-instant) cannot be reproduced | Six varied models; set A tests the old ones, per model |
+| Open translators make different errors from Google's | Two translators; if back-translated AI text stays near 10 % after training, report it as not solved |
+| Some weak spots may not be learnable: heavily polished AI and human text look alike | Rule 1 protects people first; recall may stay low |
+| Choosing part A reuses sources whose unedited versions we scored before | None was trained on; the decisive texts are the never-scored edited versions |
+| DetectRL's repository states no licence | Used for scoring only, on Modal; nothing is redistributed |
+| Hidden reasoning tokens raise Poe cost | 5 % pilot first; balance checked every 24 calls |
