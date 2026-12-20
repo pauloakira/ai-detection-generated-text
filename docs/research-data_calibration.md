@@ -1609,3 +1609,37 @@ they stay for the final test.
 **Bias.** Choosing among four blends on the same texts flatters the winner, as in step 2. The live
 model and P14 are reported for reference. For unedited, polished and back-translated AI, every
 generator is reported. The final-test texts stay unscored.
+
+### 14.12 Step 3, first part, result (2026-12-20): PA65 passes, narrowly
+
+Full table: [`step3_blends.md`](../research/data/reports/step3_blends.md). Choosing part only; the
+final-test texts are still unscored. Metered: **$0.26** of Modal ($0.25 scoring, $0.003 preparing),
+no Poe points.
+
+| At each model's own 1 % point | Live | P14 | PA25 | PA50 | **PA65** | PA80 |
+|---|---|---|---|---|---|---|
+| Polished human flagged (≤ 5.0) | 6.7 | 1.8 | 2.4 | 2.3 | **2.5** | 2.3 |
+| Edited AI caught (≥ 51.4, interval above 0) | 46.4 | 57.8 | 41.3 | 50.1 | **55.0** | 56.3 |
+| Unedited AI (≥ 79.3) | 82.3 | 77.7 | 75.8 | 77.8 | **80.0** | 78.4 |
+| Polished AI | 72.9 | 62.9 | 64.0 | 65.3 | **66.7** | 65.6 |
+| Back-translated AI | 11.6 | 18.8 | 9.0 | 13.2 | **16.1** | 17.0 |
+| RAID AI caught (≥ 82.0) | 85.0 | 85.1 | 81.0 | 83.9 | **85.6** | 85.3 |
+| RAID human, 5 % point (≤ 5.0) | 3.6 | 6.7 | 4.9 | 4.9 | **4.5** | 6.2 |
+
+- **Only PA65 passes every check** (65 % P14, 35 % live). It flags 2.5 % of polished human text
+  (interval 1.6–3.5) and catches 8.6 points more edited AI (7.6–9.7).
+- **The margins are thin, and the pick flatters PA65.** Unedited AI is down 2.3 points, but the
+  interval runs to −3.8, past the limit. Neighbouring blends lose 3.9 (PA80) and 4.5 (PA50), so
+  PA65 may be partly lucky. RAID humans at the 5 % point: 10 of 224, the limit is 11.
+- **Blending is not a straight line between the two models.** PA25 is worse than both on edited AI
+  and RAID; the gain only appears from about half P14 upwards.
+- **Claude-instant stays the weak spot.** On unedited AI, PA65 catches 38.9 % of its text (live
+  50.0, P14 31.1). The other three generators are at or above live (ChatGPT 100, PaLM 82.8, Llama-2
+  99.4). Polished Claude-instant text: 24.7 % (live 38.9).
+- **Polished AI is still 6.2 points below live** (66.7 against 72.9). Section 14.4 does not limit
+  this, but it is a real loss: ChatGPT 92.9 (95.4), PaLM 59.2 (66.5), Claude-instant 24.7 (38.9).
+
+**Next, only with the user's approval and figures:** the rest of step 3. Buy test set B
+(section 14.4), then score PA65 once on final A and B against 2026.12.4. PA65 can be rebuilt
+exactly from P14 and the live model's weights, both on the SSD. The thin margin on unedited AI
+means it may well fail there; if so, 2026.12.4 stays.
