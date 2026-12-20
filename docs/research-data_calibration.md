@@ -1435,3 +1435,38 @@ Polished human texts flagged at each model's own 1 % point:
 
 Only "confirmed" means go to stages 2 and 3 as planned. This tests the rewrites only: it cannot show
 that the training data of section 14.3 will work.
+
+### 14.8 Stage 1 result (2026-12-19): confirmed, but it explains about half
+
+Full table: [`stage1_rewrites.md`](../research/data/reports/stage1_rewrites.md). 871 polished human
+texts never scored before (916, minus sources that overlap our own data). Metered: **$1.04** of $1.50,
+no Poe points.
+
+| At each model's own 1 % point | Live 2026.12.4 | 2026.12.5, seeds 13 / 14 | Without rewrites, seeds 13 / 14 |
+|---|---|---|---|
+| **Polished human flagged** | **6.7 %** | 18.3 / 19.1 % | **12.6 / 13.9 %** |
+| Same, where 80 % of unedited AI is caught | 5.4 % | 20.0 / 22.4 % | 14.2 / 13.9 % |
+| Edited AI caught, mean of six kinds | 46.4 % | 40.2 / 46.0 % | 43.2 / 50.5 % |
+| Back-translated AI caught | 11.6 % | 6.7 / 9.1 % | 8.5 / 12.0 % |
+| Unedited AI caught | 82.3 % | 78.4 / 78.4 % | 78.6 / 79.9 % |
+
+- **Confirmed under the rule of section 14.7:** the rate falls 5.6 and 5.2 points (4 needed), in both
+  seed pairs and at equal recall. 130 windows out of 20,202 were enough to do it.
+- **About 45 % of the harm is explained.** Without the rewrites the model still flags about 13 %,
+  twice the limit. The cause of the rest is not known. Leaving rewrites out is necessary, not enough.
+- **No recall was lost on DetectRL** by leaving them out. Recall on fully rewritten human text was
+  not measured here.
+- **The live model is at the limit itself:** 6.7 % (95 % interval 5.1–8.5 %) against 6.2 %. It would
+  narrowly fail the rule of section 14.4. The limit stays where it was set.
+
+**Change to stages 2 and 3.** The result says go, but the new data has to bring the rate from about
+13 % to 5 %, and nothing yet shows it can. So the spend is split, with the same total caps:
+
+| Step | Poe cap | Modal cap | What |
+|---|---|---|---|
+| **2. Training texts, then test on the choosing part** | **150,000** | **$3.00** | originals, polish, calibration texts (3b); back-translation, small edits and mixed text; up to four training runs. Expected 119,000 points and about $2.20 |
+| 3. Only if step 2 passes | 150,000 | $5.00 | test set B, DIPPER, last runs, one final scoring |
+
+**Step 2 passes if** a variant flags ≤ 5.0 % of polished human texts on the choosing part at the 1 %
+point, and catches at least 3 points more edited AI text than the live model (same kinds, mean).
+Otherwise stop: no test set is bought, and 2026.12.4 stays. The final 1,800 sources are still unscored.
