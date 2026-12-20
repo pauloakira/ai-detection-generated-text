@@ -1527,3 +1527,53 @@ live model's false-flag rate, and RAID's choose half. The 1,800 final sources st
   set therefore has fewer polished texts than planned.
 - The new polish matches DetectRL's strength: median similarity 0.58 in the pilot, DetectRL 0.57,
   2026.12.5 0.96.
+
+### 14.10 Step 2 result (2026-12-20): passed, with a loss on plain AI text
+
+Full table: [`step2_choose.md`](../research/data/reports/step2_choose.md). Choosing part only; the
+1,800 final sources are still unscored. Metered: **84,651 Poe points** of 150,000 and **$2.30** of
+$3.00 on Modal.
+
+| At each model's own 1 % point | Live 2026.12.4 | P, seeds 13 / 14 | Q, seeds 13 / 14 | P mix / Q mix |
+|---|---|---|---|---|
+| **Polished human flagged** (≤ 5.0 to pass) | **6.7 %** | 0.9 / **1.8 %** | 1.6 / 1.4 % | 2.2 / 2.0 % |
+| **Edited AI caught**, mean of six kinds (≥ 49.4 to pass) | **46.4 %** | 53.3 / **57.8 %** | 57.3 / 54.0 % | 54.8 / 55.3 % |
+| Typos, synonyms, both (AI) | 39 / 24 / 52 % | P14: 72 / 48 / 68 % | | |
+| Back-translated AI | 11.6 % | 15.2 / 18.8 % | 19.1 / 17.1 % | 17.2 / 16.8 % |
+| **Polished AI** | **72.9 %** | 55.0 / **62.9 %** | 57.1 / 57.6 % | 61.7 / 62.1 % |
+| **Unedited AI** | **82.3 %** | 72.3 / **77.7 %** | 74.3 / 75.7 % | 76.7 / 77.0 % |
+| AI written from example abstracts | 57.0 % | 47.3 / 52.0 % | 47.8 / 48.6 % | 51.7 / 50.5 % |
+| RAID AI (choose half) | 85.0 % | 84.4 / 85.1 % | 84.8 / 83.8 % | 85.4 / 85.0 % |
+
+- **All six variants pass** the rule of section 14.9. P14 (the live model's data plus the new texts,
+  seed 14) catches most edited AI and is the winner; Q13 is 0.5 points behind, which is chance.
+- **The threshold limit on our own polished texts changed nothing:** the gain comes from training.
+  At the live model's own rate of flagged polished humans, P14 catches 70.5 % of edited AI, live 46.6 %.
+- **The unexplained harm of 2026.12.5 is gone too.** Q holds its data and flags 1.4–1.6 %, against
+  12.6–13.9 % without the new texts.
+
+**What got worse, for P14 (95 % intervals, paired by paper):**
+
+- Polished AI: −10.1 points (−12.4 to −7.7). Within the six kinds, the gain comes from typos,
+  synonyms and back-translation, not from polish.
+- Unedited AI: −4.6 points (−6.6 to −2.7). **Section 14.4 allows a loss of 3 at most, so P14 as it
+  stands would probably fail the final test.** No variant meets that limit. The loss is nearly all
+  on Claude-instant (50 → 31 % caught); ChatGPT and Llama-2 stay at 99 %.
+- RAID humans at the 5 % point: 6.7 % (15 of 224) against 5.4 % with the live model's published
+  thresholds. Too few texts to tell from chance, but it would also miss the rule as measured.
+
+**Back-translated AI text is still mostly missed** (19 % caught).
+
+**Proposal for step 3.** P14 flags 1.8 % of polished human text where 6.2 % is allowed, so there is
+room to trade. Step 4 showed that averaging weights moves a model along that trade. So:
+
+1. First, mixes of P and Q with the live model, scored on the choosing part (about $0.30, no Poe).
+   This goes past the six variants of section 14.4, so it needs approval.
+2. Only if one mix meets **every** rule of section 14.4 that can be read on the choosing part: buy
+   test set B and do the one final scoring.
+3. DIPPER is no longer needed for training (P14: −1.8 points); it stays in test set B.
+
+**Notes on the run.** 861 polished pairs instead of 1,000 and 333 calibration texts instead of 400
+(similarity below 0.4). One translation job ran out of GPU memory and was repeated ($0.11). The first
+Poe pilot's texts were discarded (about 9,100 points).
+
