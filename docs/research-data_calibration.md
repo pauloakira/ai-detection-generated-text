@@ -1334,7 +1334,7 @@ flagged", by the model's true rate:
 | 160 (step 4) | 2.6–10.4 % | 72 % | 46 % | **17 %** | 4 % |
 | 500 | 4.3–8.7 % | 91 % | 55 % | 8 % | 0.2 % |
 | 1,000 (set B) | 4.8–7.9 % | 96 % | 53 % | 2 % | 0 % |
-| 1,640 (set A, final) | 5.1–7.5 % | 98 % | 53 % | 0.4 % | 0 % |
+| 1,640 (set A, final) | 5.0–7.4 % | 98 % | 50 % | 0.3 % | 0 % |
 
 **At least 1,000 are needed.** A model exactly at the limit is always a coin toss, so variants must
 show 5 % or less while choosing.
