@@ -1404,3 +1404,34 @@ DetectRL, so back-translation (about 10 %) matters more.
 | Choosing part A reuses sources whose unedited versions we scored before | None was trained on; the decisive texts are the never-scored edited versions |
 | DetectRL's repository states no licence | Used for scoring only, on Modal; nothing is redistributed |
 | Hidden reasoning tokens raise Poe cost | 5 % pilot first; balance checked every 24 calls |
+
+### 14.7 Stage 1 rules, fixed before any run (2026-12-19)
+
+The user approved stage 1 only: up to $1.50 on Modal, no Poe points.
+
+**Question.** Did labelling LLM rewrites of human text as AI make 2026.12.5 flag more polished
+human text?
+
+**Reason for doubt, found before running:** rewrites are only **130 of the 20,202** windows it
+trained on (0.6 %). They may be too few to explain a rise from 6.2 to 14.6 %. Section 14.1 did not
+give this number.
+
+**Runs.** 2026.12.5's recipe and data, with and without the rewrites, seeds 13 and 14. Control with
+seed 13 is 2026.12.5 itself, so three runs are new. The second control is an addition to section
+14.5: in step 4 two seeds of one recipe differed by 3 points. Each model gets its own thresholds
+from our human calibration windows, as before.
+
+**Measured on** the choosing part of set A (1,000 sources, about 910 polished human texts never
+scored before). The other 1,800 sources are not scored.
+
+Polished human texts flagged at each model's own 1 % point:
+
+| Result | When |
+|---|---|
+| **Uninformative** | the controls are less than 4 points above the live model: 2026.12.5's harm does not show on these texts |
+| **Confirmed** | dropping the rewrites lowers the rate by 4 points or more on average, in both seed pairs, and also when thresholds are set to catch 80 % of unedited AI text |
+| **Refuted** | it lowers the rate by less than 2 points on average, or raises it |
+| **Inconclusive** | anything else |
+
+Only "confirmed" means go to stages 2 and 3 as planned. This tests the rewrites only: it cannot show
+that the training data of section 14.3 will work.
