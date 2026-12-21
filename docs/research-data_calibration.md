@@ -1643,3 +1643,56 @@ no Poe points.
 (section 14.4), then score PA65 once on final A and B against 2026.12.4. PA65 can be rebuilt
 exactly from P14 and the live model's weights, both on the SSD. The thin margin on unedited AI
 means it may well fail there; if so, 2026.12.4 stays.
+
+## 15. Formatting audit (no training, no spend)
+
+### 15.1 Rules, fixed before any result (2026-12-20)
+
+The user approved the formatting audit only, with no Poe points or Modal money. The research
+review (a lead, not yet checked) reports this pattern. Human arXiv abstracts keep their source
+line wrapping, while generated text comes as one block. So a classifier on format alone separates
+the classes, and the cue reverses between benchmarks. Code: `pipeline/format_audit.py`.
+
+**What the model can see.** Our shared normaliser (section 2) already turns every newline,
+tab and whitespace run into one space. It also removes invisible characters and applies NFKC
+(which turns `…` into `...` and non-breaking spaces into spaces). Every training window and every
+scored text goes through it. So line wrapping and double spaces never reach the model. Curly
+quotes, apostrophes and dashes do, and so does `--`. One more cue survives: DetectRL deletes
+newlines without adding a space, which can join two words.
+
+**Two views of each text.** *raw*: as the source gives it. *model*: after the normaliser. Our
+training windows exist only in the model view. The verdict reads the model view, because that is
+what the detector learns from. The raw view shows whether the cue in the literature is present in
+our benchmarks at all.
+
+**Sets.** (a) The live model's fine-tuning windows and P14's. (b) DetectRL's choosing texts
+(section 14.4), only if the user allows the 51.5 MB download of `arxiv_2800.json`. (c) RAID
+abstracts and (d) DetectRL arXiv, choosing half only. The final-test halves are never loaded.
+
+**Probe.** Logistic regression on surface features only:
+
+- lines and line length
+- double spaces, runs of whitespace, tabs, edge whitespace
+- straight, curly and LaTeX quotes
+- em and en dashes, `--`, spaced hyphens
+- non-ASCII characters, `…`, invisible characters, other symbols
+
+Length is kept apart (log of characters and words), because length is partly content. A secondary
+probe adds spaces before punctuation and LaTeX markup. Each set is scored by grouped 5-fold
+cross-validation (grouped by document). The probe is also trained on each training set and tested
+on each benchmark, and the reverse, and between the benchmarks in the raw view.
+
+**Verdict, per training set, from the format-only probe in the model view:**
+
+- **Problem:** cross-validated AUROC ≥ 0.75 within the training set, **and** the probe trained
+  there scores ≤ 0.40 on RAID abstracts or DetectRL arXiv (the cue reverses).
+- **Not a problem:** within the training set < 0.65, no benchmark ≤ 0.40, and no benchmark with a
+  cue of its own (≥ 0.75 within it).
+- **Watch:** anything else.
+
+Also reported: format by class (median line length, shares with a newline, a double space, curly
+quotes, an em dash or non-ASCII characters) for human, polished human, AI and polished AI.
+
+**Part 2 (scoring before and after a normaliser) is not run.** It needs Modal and a figure from
+the user. Whitespace is already normalised, so a before-and-after test on whitespace would compare
+identical model inputs. It is worth running only for a cue that survives the normaliser.
