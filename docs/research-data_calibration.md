@@ -1746,3 +1746,43 @@ choosing texts, is not in yet: it waits for the download to be allowed. No spend
 repair: a space after a glued full stop, plus straight quotes and one dash style. Score it on our
 calibration humans, RAID abstracts and DetectRL arXiv (choosing halves). The "before" scores are
 already on the SSD for all three models. Only the "after" side costs money.
+
+**Set (b) added (2026-12-20, after the user allowed the download).** The verdict does not change.
+On DetectRL's choosing texts, format alone gives 0.618 in the model view (raw 0.626). The probes
+trained on ours score 0.559 and 0.563 there. Glue: 26.6 % of clean human abstracts and 13.1 % of
+polished humans; glued words of 20+ letters in 44.8 % of clean humans against 0.6–1.0 % of AI
+text. `arxiv_2800.json` itself has its newlines already deleted ("ispresented"), so DetectRL's
+glued words cannot be repaired exactly. Only glue at a sentence end can be.
+
+### 15.3 Glued sentences, rules fixed before any scoring (2026-12-20)
+
+The user approved this part with **up to $0.35 of Modal** and no Poe points. Code:
+`pipeline/glue_check.py`. Nothing is retrained.
+
+**The repair is the one change made to the text.** One space is inserted where a lowercase word,
+then `.`, `!` or `?`, runs into a capitalised word ("species.Another" → "species. Another").
+Abbreviations such as "e.g.", "Fig.2" and "U.S.A." are left alone. Quotes, dashes and DetectRL's
+glued words are not touched. **Placebo:** on 1,000 human calibration windows that have no glue,
+the space at one random sentence boundary is removed. Only texts the repair changes are scored
+again: 1,701 calibration windows, 1,351 choosing texts, 629 RAID and DetectRL texts (choosing
+halves), and the placebo. That is 4,683 windows per model. Every other score is reused from the
+SSD. Models: the live model (2026.12.4), P14 and PA65.
+
+**What is reported.** For each model:
+
+- The same human windows before and after: mean change in logit (95 % interval, resampling papers)
+  and the share flagged at the old 1 % point. The same for AI windows with glue, and for the
+  placebo.
+- Thresholds refit on the repaired calibration text, as now.
+- At the 1 % point, before and after: recall and human flag rates on the choosing texts, RAID
+  abstracts and DetectRL arXiv; quantiles of human scores; the share of threshold-setting human
+  windows that contain glue.
+
+**Verdict, per model:**
+
+- **"Glued = human" was learned** if repairing glued human windows raises the mean logit (interval
+  above zero) **and** the placebo lowers it (interval below zero). **Not learned** if neither
+  holds. **Mixed** if one holds.
+- **It matters for false alarms** if, at the model's current 1 % threshold, repairing raises the
+  share of glued human windows flagged by at least 1 point, **or** the threshold-setting humans
+  (all of them, repaired) exceed 1.5 % flagged.

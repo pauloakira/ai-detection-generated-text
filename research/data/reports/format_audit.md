@@ -4,8 +4,8 @@ Content-free logistic probe, grouped 5-fold cross-validation, AUROC (0.5 = no si
 
 ## Verdict
 
-- **train_live: watch.** Format-only probe within the training set 0.744; trained there, on the benchmarks: raid 0.568, detectrl 0.530
-- **train_p14: watch.** Format-only probe within the training set 0.702; trained there, on the benchmarks: raid 0.556, detectrl 0.529
+- **train_live: watch.** Format-only probe within the training set 0.744; trained there, on the benchmarks: raid 0.568, detectrl 0.530, choosing 0.559
+- **train_p14: watch.** Format-only probe within the training set 0.702; trained there, on the benchmarks: raid 0.556, detectrl 0.529, choosing 0.563
 
 ## Within each set (cross-validated AUROC)
 
@@ -17,6 +17,8 @@ Content-free logistic probe, grouped 5-fold cross-validation, AUROC (0.5 = no si
 | raid | model | 12057 | 0.630 | 0.631 | 0.569 | 0.677 | 0.570 | 0.500 | 0.515 | 0.530 | 0.539 |
 | detectrl | raw | 4016 | 0.629 | 0.635 | 0.577 | 0.727 | 0.570 | 0.495 | 0.522 | 0.521 | 0.529 |
 | detectrl | model | 4016 | 0.621 | 0.626 | 0.577 | 0.723 | 0.570 | 0.500 | 0.522 | 0.521 | 0.523 |
+| choosing | raw | 16000 | 0.626 | 0.629 | 0.585 | 0.694 | 0.583 | 0.511 | 0.515 | 0.534 | 0.518 |
+| choosing | model | 16000 | 0.618 | 0.622 | 0.586 | 0.689 | 0.583 | 0.500 | 0.515 | 0.534 | 0.515 |
 
 ## Trained on one set, tested on another (model view unless marked)
 
@@ -26,12 +28,20 @@ Content-free logistic probe, grouped 5-fold cross-validation, AUROC (0.5 = no si
 | raid->train_live | 0.461 | 0.463 | 0.642 | 0.458 |
 | train_live->detectrl | 0.530 | 0.490 | 0.497 | 0.471 |
 | detectrl->train_live | 0.523 | 0.481 | 0.572 | 0.607 |
+| train_live->choosing | 0.559 | 0.556 | 0.561 | 0.540 |
+| choosing->train_live | 0.613 | 0.665 | 0.746 | 0.702 |
 | train_p14->raid | 0.556 | 0.544 | 0.554 | 0.556 |
 | raid->train_p14 | 0.446 | 0.449 | 0.619 | 0.451 |
 | train_p14->detectrl | 0.529 | 0.481 | 0.493 | 0.496 |
 | detectrl->train_p14 | 0.526 | 0.467 | 0.529 | 0.568 |
+| train_p14->choosing | 0.563 | 0.551 | 0.558 | 0.564 |
+| choosing->train_p14 | 0.603 | 0.647 | 0.694 | 0.675 |
 | raid->detectrl (raw) | 0.438 | 0.456 | 0.562 | 0.430 |
+| raid->choosing (raw) | 0.428 | 0.426 | 0.586 | 0.403 |
 | detectrl->raid (raw) | 0.337 | 0.306 | 0.538 | 0.350 |
+| detectrl->choosing (raw) | 0.600 | 0.574 | 0.545 | 0.664 |
+| choosing->raid (raw) | 0.311 | 0.667 | 0.575 | 0.667 |
+| choosing->detectrl (raw) | 0.615 | 0.599 | 0.554 | 0.690 |
 
 ## Strongest features (standardised weights, positive = AI; format + length)
 
@@ -41,6 +51,8 @@ Content-free logistic probe, grouped 5-fold cross-validation, AUROC (0.5 = no si
 - raid, model: non_ascii_per_1k +2.53, other_symbol_per_1k +2.06, em_dash_per_1k +1.14, curly_quote_per_1k -0.24, spaced_hyphen_per_1k +0.14, curly_apos_per_1k -0.12
 - detectrl, raw: latex_quote_per_1k -2.00, log_words +0.61, ws_run3_per_1k +0.51, log_line_len_median -0.38, log_chars -0.38, double_hyphen_per_1k -0.37
 - detectrl, model: latex_quote_per_1k -1.99, log_words +0.55, double_hyphen_per_1k -0.38, log_line_len_median -0.34, log_chars -0.34, other_symbol_per_1k +0.22
+- choosing, raw: double_hyphen_per_1k -1.03, latex_quote_per_1k -0.75, log_words -0.49, spaced_hyphen_per_1k -0.16, double_space_per_1k -0.14, other_symbol_per_1k +0.12
+- choosing, model: double_hyphen_per_1k -1.04, latex_quote_per_1k -0.75, log_words -0.51, spaced_hyphen_per_1k -0.14, other_symbol_per_1k +0.11, log_line_len_median +0.11
 
 ## Format by class
 
@@ -70,3 +82,15 @@ Content-free logistic probe, grouped 5-fold cross-validation, AUROC (0.5 = no si
 | detectrl | model | human | 1247 | 1083 | 0 | 0 | 0 | 0 | 1 | 1083 |
 | detectrl | model | human_edited | 649 | 1055 | 0 | 0 | 2 | 0 | 22 | 1055 |
 | detectrl | model | human_polished | 125 | 1073 | 0 | 0 | 2 | 2 | 20 | 1073 |
+| choosing | raw | ai | 3000 | 1031 | 0 | 2 | 0 | 0 | 8 | 1031 |
+| choosing | raw | ai_edited | 5000 | 969 | 0 | 1 | 1 | 0 | 26 | 969 |
+| choosing | raw | ai_polished | 1000 | 978 | 0 | 0 | 0 | 1 | 9 | 978 |
+| choosing | raw | human | 1000 | 1111 | 0 | 7 | 0 | 0 | 0 | 1111 |
+| choosing | raw | human_edited | 5000 | 1062 | 0 | 4 | 1 | 0 | 23 | 1062 |
+| choosing | raw | human_polished | 1000 | 1099 | 0 | 1 | 1 | 0 | 18 | 1099 |
+| choosing | model | ai | 3000 | 1031 | 0 | 0 | 0 | 0 | 8 | 1031 |
+| choosing | model | ai_edited | 5000 | 968 | 0 | 0 | 1 | 0 | 23 | 968 |
+| choosing | model | ai_polished | 1000 | 978 | 0 | 0 | 0 | 1 | 9 | 978 |
+| choosing | model | human | 1000 | 1111 | 0 | 0 | 0 | 0 | 0 | 1111 |
+| choosing | model | human_edited | 5000 | 1062 | 0 | 0 | 1 | 0 | 21 | 1062 |
+| choosing | model | human_polished | 1000 | 1099 | 0 | 0 | 1 | 0 | 17 | 1099 |

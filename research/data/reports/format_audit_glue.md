@@ -18,6 +18,12 @@ Model view (after our normaliser). % of texts with at least one match; AUROC of 
 | detectrl | human | 1247 | 27.0 | 44.3 |
 | detectrl | human_edited | 649 | 13.1 | 34.1 |
 | detectrl | human_polished | 125 | 16.0 | 0.8 |
+| choosing | ai | 3000 | 12.5 | 1.0 |
+| choosing | ai_edited | 5000 | 0.1 | 0.8 |
+| choosing | ai_polished | 1000 | 18.7 | 0.6 |
+| choosing | human | 1000 | 26.6 | 44.8 |
+| choosing | human_edited | 5000 | 15.9 | 30.5 |
+| choosing | human_polished | 1000 | 13.1 | 0.8 |
 
 | set | AUROC, no space after a full stop | AUROC, glued word of 20+ letters |
 |---|---|---|
@@ -25,6 +31,7 @@ Model view (after our normaliser). % of texts with at least one match; AUROC of 
 | train_p14 | 0.439 | 0.491 |
 | raid | 0.496 | 0.503 |
 | detectrl | 0.428 | 0.314 |
+| choosing | 0.449 | 0.363 |
 
 ## Our training sources, by source
 
