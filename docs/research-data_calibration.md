@@ -1786,3 +1786,42 @@ SSD. Models: the live model (2026.12.4), P14 and PA65.
 - **It matters for false alarms** if, at the model's current 1 % threshold, repairing raises the
   share of glued human windows flagged by at least 1 point, **or** the threshold-setting humans
   (all of them, repaired) exceed 1.5 % flagged.
+
+### 15.4 Glued sentences, result (2026-12-20): learned, but it barely moves the 1 % point
+
+Full tables: [`glue_check.md`](../research/data/reports/glue_check.md). Metered: **$0.04 of
+Modal** ($0.038 scoring, $0.001 preparing) of the $0.35 approved; no Poe points. Choosing halves
+only; nothing retrained.
+
+**By the rules of section 15.3: "glued = human" was learned by all three models, and it does not
+matter for false alarms.**
+
+| The same windows, old thresholds | Live | P14 | PA65 |
+|---|---|---|---|
+| Human windows, glue repaired (n 1,681): mean logit change | **+0.26** (0.23–0.29) | +0.63 | +0.43 |
+| Placebo, glue added to clean human windows (n 1,000) | **−0.35** (−0.40 to −0.31) | −0.57 | −0.44 |
+| AI windows, glue repaired (n 20) | +0.25 | +0.54 | +0.42 |
+| Glued human windows flagged, before → after | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % |
+
+- **The models did learn it.** Repairing raises the score of 81–96 % of glued human windows, and
+  the placebo lowers 86–94 % of clean ones. P14 learned it most strongly.
+- **It hardly matters at the 1 % point.** Glued human calibration windows score far below the
+  threshold, so none crosses it. Refitting on the repaired calibration text moves the 1 % threshold
+  by less than 0.0001. Threshold-setting humans flagged: 0.1 % before and after.
+- **Where it does matter: polished text near the threshold.** After repair, the live model flags
+  more polished human text (choosing 6.7 → 7.8 %, DetectRL arXiv 5.6 → 6.2 %). It also catches
+  more polished AI (72.9 → 75.9 %). P14 and PA65 move by 0.0–0.6 points. So our polished-human
+  rates for the live model are about 1 point too low for properly spaced text. RAID does not move
+  (it has almost no glue).
+- **Where it comes from.** The text field of the source datasets: the peS2o paper text (25 % of
+  papers) and the theses.fr English abstracts (16.5 %). Our extraction (`pipeline/extract.py`)
+  copies those fields unchanged and adds no glue. DetectRL's `arxiv_2800.json` has the same
+  pattern, plus glued words, because its newlines were deleted. **How much of the calibration is
+  affected:** 18.1 % of the 6,749 human windows that set the live model's thresholds (peS2o 22.7 %,
+  theses 16.9 %). These are the calibration windows as reproduced here; the reproduced 1 % threshold
+  is 0.9859, against 0.9855 published for 2026.12.4.
+
+**What to do with it.** Repair glue in every text before training and scoring, at no cost:
+add the repair to the shared normaliser, and to the backend with it. It is worth doing at the next
+retraining, not on its own. The one measured effect is about 1 point on the live model's
+polished-human rate.

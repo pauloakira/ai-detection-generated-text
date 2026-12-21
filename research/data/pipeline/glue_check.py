@@ -188,7 +188,7 @@ def evaluate(n: str, cal: pd.DataFrame, B: dict, rng) -> dict:
         kind = dv.index.str.split("|").str[0]
         k1 = pd.Series(dv.values >= th[0.01]).groupby(kind).mean()
         ts = text_scores(s["choose"], f)
-        BB = {b: B[b].assign(fused=B[b].text_sha1.map(ts[b])) for b in B}
+        BB = {b: B[b].assign(fused=B[b].text_sha1.map(ts[b])) for b in ("raid_slice", "detectrl")}
         assert all(v.fused.notna().all() for v in BB.values())
         m = measures(BB, th)
         hum = {"choosing": dv[kind == "abstract"].values,
