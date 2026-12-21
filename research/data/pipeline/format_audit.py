@@ -330,10 +330,65 @@ def write_md(R: dict, out: str) -> None:
         f.write(text)
 
 
+# ------------------------------------------------------------------------------ found afterwards
+# Not part of the rules of section 15.1: found while reading the results (section 15.2).
+GLUE = {"no space after a full stop": r"[a-z]{2}\.[A-Z][a-z]",
+        "glued word of 20+ letters": r"\b[A-Za-z]{20,}\b"}
+
+
+def glue(out: str) -> None:
+    from sklearn.metrics import roc_auc_score
+
+    from .paths import DOCS
+
+    sets = {"train_live": training_set("finetune_reduced"), "train_p14": training_set("step2_p")}
+    sets |= benchmarks()
+    ch = choosing_texts()
+    if ch is not None:
+        sets["choosing"] = ch
+    L = ["# Glued text: found after the rules of section 15.1 (docs section 15.2)", "",
+         "Model view (after our normaliser). % of texts with at least one match; AUROC of the "
+         "rate per 1,000 characters with AI as positive (below 0.5 = marks human text).", "",
+         "| set | class | n | " + " | ".join(f"{k} %" for k in GLUE) + " |",
+         "|" + "---|" * (3 + len(GLUE))]
+    A = []
+    for s, d in sets.items():
+        t = d.text.map(normalise)
+        rate = {k: t.map(lambda x, p=p: len(re.findall(p, x)) / max(len(x), 1) * 1000)
+                for k, p in GLUE.items()}
+        A.append(f"| {s} | " + " | ".join(f"{roc_auc_score(d.label, r):.3f}"
+                                          for r in rate.values()) + " |")
+        for c, g in d.groupby("cls"):
+            L.append(f"| {s} | {c} | {len(g)} | " +
+                     " | ".join(f"{100 * (rate[k].loc[g.index] > 0).mean():.1f}" for k in GLUE)
+                     + " |")
+    L += ["", "| set | " + " | ".join(f"AUROC, {k}" for k in GLUE) + " |",
+          "|" + "---|" * (1 + len(GLUE)), *A, "", "## Our training sources, by source", "",
+          "| set | source | label | n | no space after a full stop % |", "|---|---|---|---|---|"]
+    for s in ("train_live", "train_p14"):
+        d = sets[s]
+        f = d.text.str.contains(GLUE["no space after a full stop"])
+        for (src, lab), g in d.groupby(["source", "label"]):
+            L.append(f"| {s} | {src} | {'AI' if lab else 'human'} | {len(g)} | "
+                     f"{100 * f.loc[g.index].mean():.1f} |")
+    L += ["", "## In the source documents (before windows)", ""]
+    for n in ("pes2o", "theses_fr"):
+        t = pd.read_parquet(DOCS / f"{n}.parquet", columns=["text"]).text
+        L.append(f"- {n}: {100 * t.str.contains(GLUE['no space after a full stop']).mean():.1f} % "
+                 f"of {len(t)} documents")
+    L.append("")
+    text = "\n".join(L)
+    print(text)
+    with open(f"{out}.md", "w") as f:
+        f.write(text)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="reports/format_audit")
-    run(ap.parse_args().out)
+    ap.add_argument("--glue", action="store_true", help="the check found afterwards")
+    a = ap.parse_args()
+    glue(a.out + "_glue") if a.glue else run(a.out)
 
 
 if __name__ == "__main__":

@@ -1696,3 +1696,53 @@ quotes, an em dash or non-ASCII characters) for human, polished human, AI and po
 **Part 2 (scoring before and after a normaliser) is not run.** It needs Modal and a figure from
 the user. Whitespace is already normalised, so a before-and-after test on whitespace would compare
 identical model inputs. It is worth running only for a cue that survives the normaliser.
+
+### 15.2 Result (2026-12-20): format is a "watch", and an artifact in our own human data
+
+Full tables: [`format_audit.md`](../research/data/reports/format_audit.md) and
+[`format_audit_glue.md`](../research/data/reports/format_audit_glue.md). Set (b), DetectRL's
+choosing texts, is not in yet: it waits for the download to be allowed. No spend.
+
+**Verdict by the rules of section 15.1: watch, for both training sets. It is not "problem".**
+
+| Format-only probe, model view | Within the set | Trained on ours, tested on RAID / DetectRL |
+|---|---|---|
+| Live model's training windows | 0.744 | 0.568 / 0.530 |
+| P14's training windows | 0.702 | 0.556 / 0.529 |
+| RAID abstracts (raw → model) | 0.923 → 0.630 | |
+| DetectRL arXiv (raw → model) | 0.629 → 0.621 | |
+
+- **The literature's cue is real in RAID, and our normaliser already removes it.** Raw RAID
+  human abstracts are line-wrapped: median line 75 characters, and every clean human text has a
+  newline. AI text mostly does not (39 % have a newline). Format alone gives 0.923 there, and 0.630
+  after the normaliser. Between the benchmarks the raw cue reverses (DetectRL → RAID 0.337), as
+  the review said. Our model never sees it.
+- **Nothing transfers or flips in the model view.** Every probe trained on our data and tested on
+  a benchmark scores 0.53–0.57. The reverse direction scores 0.45–0.53.
+- **The within-training 0.744 is mostly length.** In the model view a window has one line, so
+  "line length" is its length. Human windows are longer (median 2,436 characters, AI 1,320).
+  Length alone gives 0.761. The groups that are format, not length, stay at or below 0.64:
+  non-ASCII 0.635 (human 36 %, AI 11 %), quotes 0.587, dashes 0.530. Length does not transfer
+  to the benchmarks (0.50–0.56).
+
+**Found afterwards, outside the rules: sentences glued without a space.**
+
+- **In our own human training text.** 22 % of peS2o windows and 20 % of French thesis windows have
+  a full stop followed directly by the next sentence ("species.Another"). This happens in 0.3 % of
+  AI windows. It is in the source data (25 % of peS2o papers and 16.5 % of thesis abstracts), not
+  made by our pipeline.
+- **It survives our normaliser, so the model can see it.** On its own it separates our training
+  classes at 0.580 (0.420 with AI as positive). The model may have learned "glued sentence means
+  human".
+- **The risk.** Text from real PDFs would mostly have proper spaces, so it would look less human
+  than our training and calibration humans. That could raise false alarms on real theses. This is
+  a hypothesis, not yet measured.
+- **DetectRL has a stronger version.** It deletes newlines without a space, so 44 % of its clean
+  arXiv humans contain a glued word of 20+ letters ("spectroscopy.The"), against 1–2 % of AI. Its
+  polished humans have 0.8 % (the LLM re-spaces the text). So on DetectRL, polishing also removes
+  a mark of human text. That is one more reason polished humans get flagged there.
+
+**Next (part 2, needs a Modal figure):** score the live model, P14 and PA65 before and after one
+repair: a space after a glued full stop, plus straight quotes and one dash style. Score it on our
+calibration humans, RAID abstracts and DetectRL arXiv (choosing halves). The "before" scores are
+already on the SSD for all three models. Only the "after" side costs money.
