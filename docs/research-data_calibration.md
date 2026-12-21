@@ -1825,3 +1825,200 @@ matter for false alarms.**
 add the repair to the shared normaliser, and to the backend with it. It is worth doing at the next
 retraining, not on its own. The one measured effect is about 1 point on the live model's
 polished-human rate.
+
+## 16. Plan: four-class retraining (roadmap step 1, continued; not run, needs spend approval)
+
+Written 2026-12-20. Nothing here is approved: no generation, training or scoring until the user
+answers with figures. The research leads (review items 1, 6 and 8) are not checked; they are
+treated as leads.
+
+### 16.1 Why
+
+P14 taught one output that LLM polish is human in one case (polished human, label 0) and AI in
+another (polished AI, label 1). It lost 10 points on polished AI and 4.6 on unedited AI. Blending
+it with the live model (PA65) only moved it along the same trade. With four classes the model can
+learn "an LLM edited this" apart from "who wrote the content". The accusation then reads only the
+second.
+
+### 16.2 Design
+
+**Classes.** The label still says who wrote the content; the class adds whether a machine edited it.
+
+| Class | What | From |
+|---|---|---|
+| 0 human | original human text; human text with typos or swapped synonyms | papers, theses, benchmarks' human rows |
+| 1 machine-edited human | LLM-polished human (similarity ≥ 0.4); back-translated human | step 2, new polishes |
+| 2 AI | AI text, no edit (from a title or from example abstracts) | step 2, live data, new |
+| 3 edited AI | polished, LLM-paraphrased, back-translated, typo or synonym edits; AI with a quarter human sentences | step 2, new |
+
+Human text fully rewritten by an LLM stays out, as the user confirmed. Every variant of a base
+paper stays in that paper's split. The live model's binary rows are mapped by their attack field:
+human with no attack → 0; human after an LLM paraphrase → 1, after character attacks → 0;
+AI with no attack → 2; any other AI → 3.
+
+**Accusation rule.** Score s = P(AI) + P(edited AI) = 1 − P(class 0) − P(class 1). It enters
+calibration as one number, logit log(s / (1 − s)), exactly as today's single output does:
+
+- the same score map and fusion, fitted on the calibration train split;
+- 1 % and 5 % points as quantiles on clean human calibration windows (the maximum over pools);
+- the limit of section 14.9: at the 1 % point at most 5 % of the polished calibration humans
+  (333 now, about 430 after new papers);
+- the 5 % point never above the 1 % point.
+
+P(class 1) + P(class 3), "edited by an LLM", is kept for analysis only. It is not calibrated and
+not shown.
+
+**Head.** A plain four-class linear head. Four edit-extent buckets (EditLens) are left out: they
+need a graded amount of editing for every text, and ours are categories. Only polishes have a
+similarity score.
+
+**Variants, fixed now: four runs, seed 14, two epochs, 512 tokens.**
+
+| Run | Head | Learning rate | Extra |
+|---|---|---|---|
+| **V0** | binary (P14's recipe) | 2e-5 | control: the same data and normaliser, so V1 − V0 is the effect of four classes |
+| **V1** | four-class | 2e-5 | – |
+| **V2** | four-class | 5e-5 | the ModernBERT paper's value for base; risk of unstable runs, so the loss is checked for NaN |
+| **V3** | four-class | 2e-5 | + 0.1 × supervised contrastive loss over the four classes (temperature 0.1), class-balanced batches of 32 |
+
+There are no weight mixes: a four-class head cannot be averaged with a binary one. Token masking,
+false-positive-weighted selection and a generator head (item 6) are left for later, to keep the
+variants few.
+
+**Normaliser version 2.** Our normaliser (`textnorm.normalise`) gains a step 5: one space where a
+lowercase word, then `.`, `!` or `?`, runs into a capitalised word (section 15.3). It applies to
+every training, calibration and scoring window, so all windows are rebuilt. The live model stays
+compared as deployed (version 1, cached scores). It is also scored once under version 2, about
+$0.07, for information. **What the backend would need** (not changed now):
+
+1. `normalizer.py`: the same step, with the offset map pointing the inserted space at the
+   character after it. Line breaks are kept as now.
+2. `encoder.py`: softmax over all classes, and s = the sum of the AI classes read from
+   calibration, instead of the fixed `AI_CLASS = 1`.
+3. The calibration loader: read the new fields below, and refuse a calibration whose normaliser
+   version differs from its own.
+
+### 16.3 Data
+
+**Already on the SSD (step 2, 1,000 train-split and 400 calibration-split papers):**
+
+- 1,000 human originals and 999 AI abstracts
+- 861 polished pairs, plus 333 polished calibration humans
+- 500 + 500 back-translated texts
+- 300 + 300 typo and synonym edits
+- 399 mixed AI texts
+- the live model's 17,680 fine-tuning windows
+
+Generators: gpt-4o-mini, llama-3.3-70b, llama-4-maverick, claude-haiku-5.5, gemma-4-26b and
+gpt-5.4-mini.
+
+**The Claude-instant gap is probably an artifact (found 2026-12-20, from cached scores; not yet
+tested).** All 180 of Claude-instant's unedited texts in the choosing part begin with a chat preamble
+glued to the abstract ("Here is a 5 sentence abstract for the provided article title:Video ...").
+No other generator does this as a rule. Our generation cleaner strips such preambles, so the
+model never saw one. Google-PaLM texts with a preamble are also caught less often (72.7 % against
+83.4 %, n 11). **Stage 0** tests it: score Claude-instant and PaLM texts again with the preamble
+removed. That takes about 1,000 windows, two models, about $0.02.
+
+- If removing the preamble restores most of the gap, it is a DetectRL artifact. Real theses carry
+  no such preamble, so it is reported and not chased.
+- If not, an older Anthropic model is added to training, if Poe still serves one (checked free
+  from Poe's model list in the pilot). DetectRL's own Claude-instant training files stay out (rule
+  of section 14.3).
+
+**To generate (Poe), training and calibration.** 600 new train-split papers and 100 calibration
+papers (peS2o, dated up to 2021, the same overlap check):
+
+| Job | Calls |
+|---|---|
+| AI abstract from the title | 700 |
+| Polish of the human abstract (with 25 % reserve for polishes below 0.4) | 875 |
+| Polish of the AI abstract | 700 |
+| LLM paraphrase of an AI abstract ("in your own words"; class 3 only) | 600 |
+| **Total** | **≈ 2,900** |
+
+Generator mix:
+
+- About two thirds from the six step 2 generators.
+- About one third from newer, larger models: claude-sonnet-5.5, gpt-5.4, and gemini-3.8-flash
+  only if Poe lets its reasoning be switched off.
+- An older Anthropic model only if stage 0 calls for it.
+- grok-4.3 and deepseek-v4-flash stay held out for test set B.
+
+Shares are set after the pilot measures real points per call.
+
+### 16.4 Success rule, fixed now
+
+**Choosing**, on DetectRL's choosing texts and RAID's choose half. A variant is eligible if it
+meets every check of section 14.11 against the live model as deployed:
+
+1. polished human ≤ 5.0 %;
+2. edited AI ≥ live + 5, with a 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005, AI caught ≥ live − 3, humans within the 1 % / 5 % limits.
+
+Plus one new check: **5. polished AI ≥ live − 3**, the loss this plan is meant to fix. Of the
+eligible variants, the one catching most edited AI wins. Also reported, outside the rule: every
+generator, V1 − V0, and the live model under normaliser version 2. If none is eligible, stop:
+2026.12.4 stays.
+
+**Final, once, for the winner only:** DetectRL's 1,800 final sources and test set B, against the
+live model. The rules of section 14.4 apply, plus check 5.
+
+**Test set B is needed.** It is the only test on current generators: grok-4.3 and
+deepseek-v4-flash, never trained on. Read only its headline numbers (pass or fail, and the table
+of section 14.4), never its errors by text. Kept that way, B can serve one more candidate later.
+
+### 16.5 Cost
+
+Points per call measured in step 2: about 22 for the small models (75,500 points for 3,398
+calls). Larger models are priced at about 5 times that until the pilot measures them.
+
+| Stage and job | Poe expected | Poe worst | Modal expected | Modal worst |
+|---|---|---|---|---|
+| **0. Preamble test**, two models, about 1,000 windows | 0 | 0 | $0.02 | $0.10 |
+| **1a. Pilot**, 5 % of each job, and Poe's model list | 4,000 | 8,000 | – | – |
+| 1b. Training and calibration texts, about 2,900 calls | 80,000 | 120,000 | – | – |
+| 1c. Overlap check, windows rebuilt under normaliser v2, tokens | – | – | $0.10 | $0.25 |
+| 1d. Four training runs, L4, about 1,300 s each | – | – | $1.55 | $2.40 |
+| 1e. Choosing: four variants, plus the live model under v2 | – | – | $0.35 | $0.60 |
+| **2a. Test set B**, 2,000 texts by grok-4.3 and deepseek-v4-flash (section 14.5) | 85,000 | 150,000 | – | – |
+| 2b. B: back-translation and edits | – | – | $0.40 | $0.80 |
+| 2c. B: DIPPER, A100 (can be left out) | – | – | $2.50 | $5.00 |
+| 2d. Final scoring, once: winner and live on final A and B | – | – | $0.30 | $0.50 |
+| **Total** | **169,000** | **278,000** | **$5.22** | **$9.65** |
+
+The test set B figures use section 14.5's estimate, lowered because step 2 metered 37 % under its
+own estimate.
+
+**Proposed caps, in two approvals.** Each job stops itself below its cap.
+
+| Approval | Poe points | Modal |
+|---|---|---|
+| **Stages 0 and 1** (choosing only) | **120,000** | **$2.50** |
+| **Stage 2** (B and the final test), only if a variant is eligible | **150,000** | **$4.00** with DIPPER, **$1.50** without |
+
+The Poe balance is about 435,000 points. After both caps, at least 165,000 stay.
+
+### 16.6 App contract (for the Software side to scope)
+
+One calibrated score is still enough: `fusion` and `operating_points` keep their meaning.
+`calibration.json` would add:
+
+- `detectors.modernbert.num_labels` (4)
+- `detectors.modernbert.ai_classes` ([2, 3])
+- `detectors.modernbert.class_names`
+- `window.normaliser_version` (2)
+
+A missing field means today's binary model: label 1 is AI, normaliser version 1. A second shown
+score ("edited by an LLM") would need its own calibration and wording, and is not proposed now.
+
+### 16.7 Risks
+
+- A plain four-class head did worse than RACE's full method in the paper the review cites. V3 tests
+  the contrastive part, at low confidence.
+- Class 1 and class 3 can blur. Checking that only P(AI classes) accuses keeps polished humans
+  out of the accusation, but recall may still fall.
+- At 5e-5 (V2), runs may be unstable.
+- Choosing among four runs flatters the winner, as before.
+- The larger generators' cost per call is a guess until the pilot.
