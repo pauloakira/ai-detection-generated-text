@@ -1814,7 +1814,7 @@ matter for false alarms.**
   rates for the live model are about 1 point too low for properly spaced text. RAID does not move
   (it has almost no glue).
 - **Where it comes from.** The text field of the source datasets: the peS2o paper text (25 % of
-  papers) and the theses.fr English abstracts (16.5 %). Our extraction (`pipeline/extract.py`)
+  papers) and the English abstracts of `Zenodo-ML/Doctoral-Theses-France-1985-2025` (16.5 %). Our extraction (`pipeline/extract.py`)
   copies those fields unchanged and adds no glue. DetectRL's `arxiv_2800.json` has the same
   pattern, plus glued words, because its newlines were deleted. **How much of the calibration is
   affected:** 18.1 % of the 6,749 human windows that set the live model's thresholds (peS2o 22.7 %,
