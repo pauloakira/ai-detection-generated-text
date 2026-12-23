@@ -31,6 +31,12 @@ Staying close to the start (docs section 13; all off by default):
     --noise-p P        with probability P a text gets light random typos or word edits, whatever its
                        label, so the noise itself says nothing about who wrote it
     --avg-from F       also save the mean of the weights over the last 1 - F of the run (out/avg)
+
+Four classes (docs section 16): --num-labels 4 with labels 0 human, 1 machine-edited human, 2 AI,
+3 edited AI. The head starts so that P(2) + P(3) equals the starting P(AI); the monitor and every
+score read s = P(2) + P(3) as logit logsumexp(z2, z3) - logsumexp(z0, z1), which for two classes
+is z1 - z0. --balanced draws each batch as batch / K windows per class; --supcon W adds
+W x the supervised contrastive loss (temperature SUPCON_T) on the head's normalised pooled input.
 """
 from __future__ import annotations
 
@@ -51,6 +57,7 @@ CROP_P = 0.5
 CROP_WORDS = (40, 200)
 N_MONITOR = 1500
 SEED = 13
+SUPCON_T = 0.1
 
 
 def ft_role(group_id: str) -> str:
@@ -165,6 +172,54 @@ def two_class_head(model):
     return model
 
 
+def multi_class_head(model, k: int):
+    """Two-class head -> k classes (k even): rows [w0]*k/2 + [w1]*k/2, so the summed upper
+    half has the same probability as class 1 had."""
+    import torch
+
+    model = two_class_head(model)
+    if k == 2:
+        return model
+    old = model.classifier
+    new = torch.nn.Linear(old.in_features, k, bias=old.bias is not None,
+                          dtype=old.weight.dtype, device=old.weight.device)
+    rows = [0] * (k // 2) + [1] * (k // 2)
+    with torch.no_grad():
+        new.weight.copy_(old.weight[rows])
+        if old.bias is not None:
+            new.bias.copy_(old.bias[rows])
+    model.classifier = new
+    model.num_labels = k
+    names = ["human", "edited_human", "ai", "edited_ai"] if k == 4 else [f"c{i}" for i in range(k)]
+    model.config.id2label = dict(enumerate(names))
+    model.config.label2id = {n: i for i, n in enumerate(names)}
+    model.config.num_labels = k
+    return model
+
+
+def ai_logit(lg):
+    """logit of P(upper half of the classes): z1 - z0 for two classes."""
+    k = lg.shape[1]
+    return lg[:, k // 2:].logsumexp(1) - lg[:, :k // 2].logsumexp(1)
+
+
+def supcon_loss(f, y, t: float = SUPCON_T):
+    """Supervised contrastive loss (Khosla et al. 2020) over a batch: f (n, d), y (n,)."""
+    import torch
+    import torch.nn.functional as F
+
+    z = F.normalize(f.float(), dim=1)
+    sim = z @ z.T / t
+    n = len(y)
+    self_ = torch.eye(n, dtype=torch.bool, device=f.device)
+    pos = (y[:, None] == y[None, :]) & ~self_
+    sim = sim.masked_fill(self_, float("-inf"))
+    logp = sim - sim.logsumexp(1, keepdim=True)
+    has = pos.any(1)
+    per = -(logp.masked_fill(~pos, 0).sum(1)[has] / pos.sum(1)[has])
+    return per.mean() if has.any() else sim.new_zeros(())
+
+
 def param_depth(name: str, n_layers: int) -> int:
     """0 = embeddings, 1..n = encoder layers, n + 1 = everything above them (final norm, head)."""
     if "embeddings" in name:
@@ -216,7 +271,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
           max_steps: int | None = None, log_every: int = 25, base: str = BASE,
           base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06,
           anchor: float = 0.0, llrd: float = 1.0, freeze_layers: int = 0,
-          avg_from: float = 1.0, noise_p: float = 0.0, seed: int = SEED) -> dict:
+          avg_from: float = 1.0, noise_p: float = 0.0, seed: int = SEED, num_labels: int = 2,
+          balanced: bool = False, supcon: float = 0.0) -> dict:
     import torch
     from sklearn.metrics import roc_auc_score
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
@@ -228,9 +284,17 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     df = pd.read_parquet(data)
     ft, mon = df[df.role == "ft"].reset_index(drop=True), df[df.role == "monitor"]
     tok = AutoTokenizer.from_pretrained(base, revision=base_revision)
-    model = two_class_head(AutoModelForSequenceClassification.from_pretrained(
-        base, revision=base_revision, dtype=torch.float32)).to(dev)
+    model = multi_class_head(AutoModelForSequenceClassification.from_pretrained(
+        base, revision=base_revision, dtype=torch.float32), num_labels).to(dev)
     micro = micro_batch or batch
+    k = num_labels
+    if supcon and micro != batch:
+        raise ValueError("--supcon needs the whole batch at once (micro_batch = batch)")
+    if balanced and batch % k:
+        raise ValueError("--balanced needs batch divisible by the number of classes")
+    pooled: list = []
+    if supcon:
+        model.classifier.register_forward_hook(lambda m, i, o: pooled.append(i[0]))
     steps_per_epoch = math.ceil(len(ft) / batch)
     total = max_steps or int(round(epochs * steps_per_epoch))
     # an anchored run is pulled to the start, not to zero
@@ -240,8 +304,10 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
     origin = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     avg, n_avg = {}, 0
     sched = get_linear_schedule_with_warmup(opt, int(warmup * total), total)
-    pos = ft.label.mean()
-    cw = torch.tensor([0.5 / (1 - pos), 0.5 / pos], dtype=torch.float32, device=dev)
+    share = np.bincount(ft.label.values, minlength=k) / len(ft)
+    assert (share > 0).all(), f"a class has no windows: {share}"
+    cw = torch.tensor(1 / (k * share), dtype=torch.float32, device=dev)
+    by_class = [np.flatnonzero(ft.label.values == c) for c in range(k)]
 
     def enc(texts):
         b = tok(list(texts), truncation=True, max_length=MAX_TOKENS, padding=True,
@@ -254,17 +320,20 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
         with torch.no_grad(), torch.autocast(dev, dtype=amp, enabled=amp is not None):
             for i in range(0, len(mon), 64):
                 lg = model(**enc(mon.text.values[i:i + 64])).logits.float()
-                logits.append((lg[:, 1] - lg[:, 0]).cpu().numpy())
+                logits.append(ai_logit(lg).cpu().numpy())
         model.train()
         s = np.concatenate(logits)
-        return {"monitor_auroc": float(roc_auc_score(mon.label.values, s)),
+        pooled.clear()
+        return {"monitor_auroc": float(roc_auc_score(mon.label.values >= k // 2, s)),
                 "monitor_n": int(len(mon))}
 
     log = {"device": dev, "amp": str(amp), "n_ft": int(len(ft)), "batch": batch, "lr": lr,
            "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
            "crop_words": CROP_WORDS, "base": base, "base_revision": base_revision or "",
            "micro_batch": micro, "warmup": warmup, "anchor": anchor, "llrd": llrd,
-           "freeze_layers": freeze_layers, "avg_from": avg_from, "noise_p": noise_p, "seed": seed, "history": []}
+           "freeze_layers": freeze_layers, "avg_from": avg_from, "noise_p": noise_p, "seed": seed,
+           "num_labels": k, "class_share": share.round(4).tolist(), "balanced": balanced,
+           "supcon": supcon, "history": []}
     if not max_steps:
         log["history"].append({"step": 0, **evaluate()})
         print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
@@ -275,7 +344,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
         for i in range(0, len(order), batch):
             if step >= total:
                 break
-            idx = order[i:i + batch]
+            idx = (np.concatenate([rng.choice(c, batch // k) for c in by_class]) if balanced
+                   else order[i:i + batch])
             texts = [_crop(t, rng) if rng.random() < CROP_P else t
                      for t in ft.text.values[idx]]
             if noise_p:
@@ -286,7 +356,18 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
                 with torch.autocast(dev, dtype=amp, enabled=amp is not None):
                     return model(**enc(part)).logits
 
-            loss = batch_backward(forward, texts, y, cw, micro)
+            if supcon:
+                import torch.nn.functional as F
+
+                pooled.clear()
+                lg = forward(texts).float()
+                ce = F.cross_entropy(lg, y, weight=cw, reduction="sum") / cw[y].sum()
+                sc = supcon_loss(pooled[-1], y)
+                (ce + supcon * sc).backward()
+                loss = ce.item() + supcon * sc.item()
+                pooled.clear()
+            else:
+                loss = batch_backward(forward, texts, y, cw, micro)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             if anchor:
@@ -297,6 +378,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
                 for k, v in model.state_dict().items():
                     v = v.detach().float()
                     avg[k] = v.clone() if n_avg == 1 else avg[k].add_(v - avg[k], alpha=1 / n_avg)
+            if not math.isfinite(loss):
+                raise FloatingPointError(f"loss {loss} at step {step}: run diverged, not saved")
             step += 1; seen += len(idx); run_loss += loss
             if step % log_every == 0 or step == total:
                 if dev == "cuda":
@@ -361,6 +444,9 @@ if __name__ == "__main__":
     t.add_argument("--avg-from", type=float, default=1.0)
     t.add_argument("--noise-p", type=float, default=0.0)
     t.add_argument("--seed", type=int, default=SEED)
+    t.add_argument("--num-labels", type=int, default=2)
+    t.add_argument("--balanced", action="store_true")
+    t.add_argument("--supcon", type=float, default=0.0)
     a = ap.parse_args()
     if a.cmd == "export":
         from .paths import DATASETS
@@ -369,4 +455,5 @@ if __name__ == "__main__":
         train(a.data, a.out, a.epochs, a.batch, a.lr, a.max_steps, base=a.base,
               base_revision=a.base_revision, micro_batch=a.micro_batch, warmup=a.warmup,
               anchor=a.anchor, llrd=a.llrd, freeze_layers=a.freeze_layers, avg_from=a.avg_from,
-              noise_p=a.noise_p, seed=a.seed)
+              noise_p=a.noise_p, seed=a.seed, num_labels=a.num_labels, balanced=a.balanced,
+              supcon=a.supcon)

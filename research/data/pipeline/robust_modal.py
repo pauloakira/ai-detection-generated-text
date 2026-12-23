@@ -117,10 +117,11 @@ def prepare() -> dict:
 
 @app.function(image=image, cpu=4, memory=16384, timeout=PREP_TIMEOUT_S, retries=0,
               volumes={"/rob": vol, "/bench": bench})
-def prepare_dev(extra: bool = False) -> dict:
+def prepare_dev(extra: bool = False, glue: bool = False) -> dict:
     """Stage 1 (docs section 14.7): our calibration windows plus the choosing part of DetectRL's
     never-scored arXiv texts. The rest of those sources is counted, not tokenised or scored.
-    extra (section 14.9): also step 2's polished calibration texts and the benchmarks' choose half."""
+    extra (section 14.9): also step 2's polished calibration texts and the benchmarks' choose half.
+    glue (section 16.9): normaliser version 2, the glued-sentence repair on every window."""
     import pandas as pd
     from transformers import AutoTokenizer
 
@@ -165,6 +166,11 @@ def prepare_dev(extra: bool = False) -> dict:
                                       zip(t.kind, t.id, t.llm, n)],
                               "part": "dev", "text": w.text.values}))
     t = pd.concat(rows, ignore_index=True)
+    if glue:
+        from pipeline.textnorm import repair_glue
+
+        info["repaired"] = int((t.text != t.text.map(repair_glue)).sum())
+        t["text"] = t.text.map(repair_glue)
     tok = AutoTokenizer.from_pretrained(S_REPO, revision=S_REV)
     t["ids"] = tok(t.text.tolist(), truncation=True, max_length=MAX_TOKENS).input_ids
     t.drop(columns="text").to_parquet("/rob/tokens.parquet", index=False)
@@ -220,13 +226,24 @@ def score(specs: dict, parts: list[str], save_weights: bool = False) -> list[dic
         n = max(1, 32768 // max(int(lens[order[min(i + 255, len(order) - 1)]]), 1))
         batches.append(order[i:i + n])
         i += n
-    model = AutoModelForSequenceClassification.from_pretrained(s_dir, dtype=torch.float16)
-    pad = model.config.pad_token_id
-    model = model.to("cuda").eval()
+    from pipeline.finetune import ai_logit
+
+    models: dict[int, object] = {}
+
+    def model_for(k: int):
+        """S's encoder with a k-class head (the head's weights are replaced by the mix)."""
+        if k not in models:
+            models[k] = AutoModelForSequenceClassification.from_pretrained(
+                s_dir, dtype=torch.float16, num_labels=k,
+                ignore_mismatched_sizes=True).to("cuda").eval()
+        return models[k]
+
+    pad = model_for(2).config.pad_token_id
     res = []
     for name, terms in specs.items():
         t0 = time.time()
         w = mix([state(c) for c in terms], list(terms.values()))
+        model = model_for(int(w["classifier.weight"].shape[0]))
         miss = model.load_state_dict({k: v.half() for k, v in w.items()}, strict=True)
         assert not miss.missing_keys and not miss.unexpected_keys
         out = np.empty(len(t))
@@ -240,7 +257,7 @@ def score(specs: dict, parts: list[str], save_weights: bool = False) -> list[dic
             with torch.no_grad():
                 lg = model(input_ids=torch.from_numpy(ids).cuda(),
                            attention_mask=torch.from_numpy(mask).cuda()).logits.float()
-            out[b] = (lg[:, 1] - lg[:, 0]).cpu().double().numpy()
+            out[b] = ai_logit(lg).cpu().double().numpy()
         for p in parts:
             d = Path(f"/rob/scores/{name}")
             d.mkdir(parents=True, exist_ok=True)
@@ -292,7 +309,7 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
          src: str = "glue/fix.parquet"):
     from .paths import DATASETS, SSD, WINDOWS
 
-    if mode in ("prepare", "prepare-dev", "prepare-step2"):
+    if mode in ("prepare", "prepare-dev", "prepare-step2", "prepare-fourclass"):
         ceiling = PREP_TIMEOUT_S * (4 * CPU_PRICE + 16 * MEM_PRICE)
         if ceiling > max_usd:
             raise SystemExit(f"ceiling ${ceiling:.2f} above --max-usd: nothing started")
@@ -304,13 +321,14 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
             with vol.batch_upload(force=True) as up:
                 up.put_file(f"{tmp}/w.parquet", "/in/windows.parquet")
                 up.put_file(str(SSD / "bench" / "robust_split.parquet"), "/in/split.parquet")
-                if mode == "prepare-step2":
-                    up.put_file(str(DATASETS / "step2" / "extra_windows.parquet"),
-                                "/in/extra.parquet")
+                if mode in ("prepare-step2", "prepare-fourclass"):
+                    d = "fourclass" if mode == "prepare-fourclass" else "step2"
+                    up.put_file(str(DATASETS / d / "extra_windows.parquet"), "/in/extra.parquet")
                 if mode != "prepare":
                     up.put_file(str(SSD / "bench" / "leak_index_2026.12.5.npz"),
                                 "/in/leak_index.npz")
-        r = prepare.remote() if mode == "prepare" else prepare_dev.remote(mode == "prepare-step2")
+        r = prepare.remote() if mode == "prepare" else prepare_dev.remote(
+            mode in ("prepare-step2", "prepare-fourclass"), mode == "prepare-fourclass")
         print(f"[robust] windows per part: {r}")
         return
     if mode == "prepare-fix":
