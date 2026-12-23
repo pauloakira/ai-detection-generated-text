@@ -2022,3 +2022,95 @@ score ("edited by an LLM") would need its own calibration and wording, and is no
 - At 5e-5 (V2), runs may be unstable.
 - Choosing among four runs flatters the winner, as before.
 - The larger generators' cost per call is a guess until the pilot.
+
+### 16.8 Stage 0 result: the preamble does not explain the Claude-instant gap
+
+Approved by the user on 2026-12-23: stages 0 and 1, up to 120,000 Poe points and $2.50 on Modal.
+Stage 2 is not approved.
+
+**What was tested.** All 1,667 choosing-part DetectRL texts whose start matches
+`^(Here is|Here's|Sure|Below is|Voici)[^:]{0,200}:` were scored again with that preamble removed,
+by the live model (A) and P14. Thresholds and calibration are unchanged. Spend: $0.003 for
+preparation, $0.016 for scoring.
+
+**Result.** Removing the preamble makes the texts look *more* human, not less:
+
+| Claude-instant, flagged at 1 % (A / P14) | With preamble | Without |
+|---|---|---|
+| Unedited (n 180) | 50.0 / 31.1 | 37.2 / 20.6 |
+| Polished AI (n 198) | 38.9 / 18.2 | 35.9 / 11.6 |
+| Few-shot prompt (n 202) | 26.7 / 21.8 | 20.3 / 11.4 |
+| Polished human (n 207) | 5.8 / 3.4 | 4.3 / 2.4 |
+
+PaLM moves the same way, on small counts. The preamble is a chat-like cue that helps detection.
+It is not the reason Claude-instant is missed. That gap is real: the 2023 Claude model writes text
+our models take for human. Two consequences:
+
+1. Keeping chat preambles in training texts is dropped from the plan.
+2. Poe no longer serves Claude-instant or Claude 2. The oldest Anthropic models it lists are
+   claude-sonnet-4.5 and claude-haiku-4.5. Following section 16.3, **claude-sonnet-4.5** is added
+   to the generator mix as the oldest Anthropic model available. Whether that helps with
+   Claude-instant is an open question, read on the choosing part only.
+
+### 16.9 Stage 1, fixed before any generation or scoring
+
+**Papers.** 600 train-split and 100 calibration-split peS2o papers, chosen the same way as step 2
+(section 14.9): dated up to 2021, 40 % arXiv-like fields, English, 80–350 words, no unseen
+fields. Step 2's candidates are excluded, and the same overlap check is run on Modal.
+
+**Calls.** About 2,500, generated in this order:
+
+| Papers | Jobs | Calls |
+|---|---|---|
+| Each train paper | AI abstract from the title; polish of the human abstract; polish of the AI abstract; paraphrase of the AI abstract | 2,400 |
+| Each calibration paper | polish of the human abstract | 100 |
+
+The prompts are step 2's prompts, plus one paraphrase prompt: "Rewrite the following abstract in
+your own words, keeping its content and length. Output only the rewritten abstract." There is no
+retry of polishes below similarity 0.4; they are dropped, as in step 2.
+
+**Generators.** Nine slots by paper position: step 2's six, plus claude-sonnet-5.5, gpt-5.4 and
+claude-sonnet-4.5. The polish and paraphrase generators are offset from the abstract generator,
+as in step 2. gemini-3.8-flash stays out: step 2's pilot measured it billing hidden reasoning.
+grok-4.3 and deepseek-v4-flash stay held out. A pilot of the first 30 train and 5 calibration
+papers measures points per call before the rest runs.
+
+**Poe cap.** The job stops itself at 115,000 points spent (balance read every 24 calls), under
+the approved 120,000.
+
+**Four-class labels.**
+
+| Data | Class |
+|---|---|
+| Live model data (finetune_reduced: every row is unattacked) | human → 0, AI → 2 |
+| Step 2 originals; step 2 typo and synonym edits of human text | 0 |
+| Step 2 and new polished human text; step 2 back-translated human text | 1 |
+| Step 2 and new AI abstracts | 2 |
+| Step 2 and new polished AI text; new paraphrased AI text; step 2 back-translated, typo- or synonym-edited and mixed AI text | 3 |
+
+V0 is trained on the same rows, with classes 2 and 3 labelled AI and classes 0 and 1 human.
+
+**Training.** Code as for P14 (`pipeline.finetune`): base S at its pinned revision, seed 14,
+2 epochs, batch 32, 512 tokens, crops as before, warm-up 6 %, linear decay.
+
+- The four-class head is the starting single logit z copied as [−z/2, −z/2, z/2, z/2], so
+  P(AI) + P(edited AI) starts equal to S's P(AI).
+- Class weights are balanced over the classes present.
+- V3 draws each batch as 8 windows per class (with replacement inside a class) and adds
+  0.1 × the supervised contrastive loss (temperature 0.1) on the head's pooled input, normalised.
+- The monitor set reports AUROC of s = P2 + P3 (binary: P1).
+- Every run trains on windows with the glued-sentence repair applied (normaliser version 2).
+
+**Scoring.** The score is logit(s) = logsumexp(class 2, class 3) − logsumexp(class 0, class 1).
+For a binary head it equals today's logit.
+
+- The new models are scored on the version 2 windows of the calibration set, the polished
+  calibration humans (step 2's 333 plus the new ones), the choosing half of RAID and DetectRL,
+  and DetectRL's choosing part.
+- Version 2 is applied as the repair on each version 1 window, the same as the glue check of
+  section 15.3. Window edges can differ from a backend that repairs before windowing by at most
+  a word.
+- The live model is compared as deployed: its cached version 1 scores.
+
+**Choosing and reporting** follow section 16.4 unchanged. Read on the choosing texts only; no
+final-test text or test set B is touched.
