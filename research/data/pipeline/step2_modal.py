@@ -1,8 +1,8 @@
 """Step 2's jobs on Modal: overlap check (CPU), back-translation (L4), small edits (docs 14.9).
 
     .venv/bin/modal run -m pipeline.step2_modal --mode check --max-usd 0.15
-    .venv/bin/modal run -m pipeline.step2_modal --mode translate --limit 10 --max-usd 0.70
-    .venv/bin/modal run -m pipeline.step2_modal --mode translate --max-usd 0.70
+    .venv/bin/modal run -m pipeline.step2_modal --mode translate --limit 10 --max-usd 0.80
+    .venv/bin/modal run -m pipeline.step2_modal --mode translate --max-usd 0.80
 
 Uploads public peS2o abstracts and our own generations only. One container, hard timeout, no
 retries; nothing starts if the timeout's cost is above --max-usd.
@@ -13,7 +13,7 @@ import modal
 
 from .bench.budget import CPU_PRICE, MEM_PRICE, gpu_rate
 
-CHECK_S, TRANSLATE_S, STARTUP_S = 25 * 60, 28 * 60, 300
+CHECK_S, TRANSLATE_S, STARTUP_S = 25 * 60, 40 * 60, 300
 TAG = "full-rs100000"
 MADLAD, OPUS = "google/madlad400-3b-mt", ("Helsinki-NLP/opus-mt-en-zh", "Helsinki-NLP/opus-mt-zh-en")
 
@@ -143,9 +143,11 @@ def translate(rows: list[dict]) -> dict:
         m = AutoModelForSeq2SeqLM.from_pretrained(
             repo, revision=sha, dtype=torch.bfloat16 if prefix else torch.float32).cuda().eval()
         order = np.argsort([len(s) for s in sents])[::-1]
-        res, B = [""] * len(sents), 48
-        for i in range(0, len(order), B):
-            ix = order[i:i + B]
+        res, i = [""] * len(sents), 0
+        while i < len(order):           # longest first, so a batch too big fails at once
+            n = max(1, min(64, 9000 // max(len(sents[order[i]]), 1)))
+            ix = order[i:i + n]
+            i += n
             b = tok([prefix + sents[j] for j in ix], return_tensors="pt", padding=True,
                     truncation=True, max_length=400).to("cuda")
             with torch.no_grad():
@@ -158,7 +160,7 @@ def translate(rows: list[dict]) -> dict:
         return res
 
     sample = []
-    for job in ("madlad", "opus"):
+    for job in ("opus", "madlad"):
         rs = [r for r in rows if r["job"] == job]
         if not rs:
             continue

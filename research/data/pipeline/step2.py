@@ -176,6 +176,7 @@ def clean(text: str) -> str:
     t = re.sub(r"\s+", " ", " ".join(ps)).strip()
     t = re.sub(r"(?i)^(sure|certainly|of course)[^:.!]{0,80}[:.!]\s*", "", t)
     t = re.sub(r"(?i)^here('s| is)[^:]{0,120}:\s*", "", t)
+    t = re.sub(r"^(?:Title: )?[^.]{10,250}? Abstract: ", "", t)        # the title repeated first
     return re.sub(r"(?i)^(polished |revised )?abstract\s*[:.\-]\s*", "", t).strip(" \"")
 
 
@@ -209,7 +210,7 @@ def run(limit: int | None, cap: int, workers: int) -> None:
         try:
             a = call(f"{base}/chat/completions", key, {
                 "model": r.model, "messages": [{"role": "user", "content": msg}],
-                "max_tokens": 1500, "temperature": temp, **MODEL_OPTS.get(r.model, {})})
+                "max_tokens": 3500, "temperature": temp, **MODEL_OPTS.get(r.model, {})})
             c = a["choices"][0]
             text = (c["message"].get("content") or "").strip()
             if c.get("finish_reason") not in ("stop", None) or not text:
@@ -217,7 +218,7 @@ def run(limit: int | None, cap: int, workers: int) -> None:
         except Exception as e:  # noqa: BLE001 - one failed text must not lose the rest
             with lock:
                 errs.append(f"{r.kind}/{r.model}: {str(e)[:120]}")
-                if len(errs) >= 40:
+                if len(errs) >= 120:
                     stop.set()
             return
         row = {"task_id": r.task_id, "kind": r.kind, "id": r.id, "model": r.model, "prompt": i,
@@ -318,6 +319,8 @@ def build() -> None:
 
     t = pd.read_parquet(OUT / "texts.parquet")
     m = pd.read_parquet(OUT / "from_modal.parquet")
+    # OPUS leaves its tokeniser's spaces ("Earth ' s")
+    m["text"] = m.text.str.replace(r"(?<=\w) ?' ?(s|t|re|ve|ll|d)\b", r"'\1", regex=True)
     src = pd.read_parquet(OUT / "to_modal.parquet").set_index(["id", "label"]).text
     m["sim"] = [similarity(x, src[(i, y)]) for x, i, y in zip(m.text, m.id, m.label)]
     print(m.groupby(["job", "label"]).sim.describe()[["count", "25%", "50%", "75%"]].to_string())
@@ -361,7 +364,8 @@ def pick(R: dict) -> str | None:
     return max(ok, key=lambda k: R[k]["edited_ai@1"]) if ok else None
 
 
-def report(names: list[str], out: str) -> None:
+def measure(names: list[str]) -> tuple[dict, pd.DataFrame]:
+    """Every number of the choosing part for the live model A and `names`."""
     from .robust import SCORES, cal_table, calibrate, live_bench, measures, text_scores
     from .stage1 import EDITED, HUMAN
     from .train import threshold_at_fpr
@@ -403,7 +407,9 @@ def report(names: list[str], out: str) -> None:
                  "edited_ai_equal_polished": float(
                      pd.Series(eq).groupby(meta.kind.values).mean()[EDITED].mean()),
                  "kinds@1": k1.to_dict(),
-                 "polished@1_by_llm": pd.Series(f[pol]).groupby(meta.llm.values[pol]).mean().to_dict()}
+                 "polished@1_by_llm": pd.Series(f[pol]).groupby(meta.llm.values[pol]).mean().to_dict(),
+                 "kinds@1_by_llm": {f"{k}|{g}": v for (k, g), v in pd.Series(f).groupby(
+                     [meta.kind.values, meta.llm.values]).mean().items()}}
     # 95 % intervals, resampling papers
     rng, ids = np.random.default_rng(SEED), meta.id.unique()
     code = pd.Categorical(meta.id, categories=ids).codes
@@ -413,11 +419,20 @@ def report(names: list[str], out: str) -> None:
         km = [(meta.kind == k).values for k in EDITED]
         for n, f in flags.items():
             bs[n].append((np.average(f[pol], weights=w[pol]),
-                          np.mean([np.average(f[m], weights=w[m]) for m in km])))
+                          np.mean([np.average(f[m], weights=w[m]) for m in km]),
+                          np.average(f[raw], weights=w[raw])))
     bs = {n: np.array(v) for n, v in bs.items()}
     for n in S:
         R[n]["polished@1_ci"] = np.quantile(bs[n][:, 0], [.025, .975]).tolist()
         R[n]["edited_gain_ci"] = np.quantile(bs[n][:, 1] - bs["A"][:, 1], [.025, .975]).tolist()
+        R[n]["unedited_change_ci"] = np.quantile(bs[n][:, 2] - bs["A"][:, 2], [.025, .975]).tolist()
+    return R, meta
+
+
+def report(names: list[str], out: str) -> None:
+    R, meta = measure(names)
+    pol = (meta.kind == "paraphrase_polish_human").values
+    for n in R:
         R[n]["pass"] = n != "A" and passes(R[n], R["A"])
     best = pick(R)
     pc = lambda q: f"{100 * q:.1f}"  # noqa: E731
@@ -453,9 +468,90 @@ def report(names: list[str], out: str) -> None:
         json.dump({"passed": best, "n": cnt.to_dict(), "models": R}, f, indent=1, default=float)
 
 
+# ------------------------------------------------------------------------------ blend check
+# docs section 14.11, fixed before any blend was scored: every rule of section 14.4 that the
+# choosing part can show, with the choosing margin of 5.0 % on polished humans
+BLENDS = {"PA25": 0.25, "PA50": 0.50, "PA65": 0.65, "PA80": 0.80}   # share of P14, the rest A
+BLEND_MAX_USD = 0.50
+
+
+def blend_checks(r: dict, live: dict) -> dict[str, bool]:
+    e = 1e-9
+    k, lk = r["kinds@1"], live["kinds@1"]
+    return {
+        "polished human at the 1 % point ≤ 5.0 %": r["polished@1"] <= PASS_POLISHED + e,
+        "edited AI ≥ live + 5 points, 95 % interval above 0":
+            r["edited_ai@1"] - live["edited_ai@1"] >= 0.05 - e and r["edited_gain_ci"][0] > 0,
+        "unedited AI ≥ live − 3 points": k["direct_prompt"] >= lk["direct_prompt"] - 0.03 - e,
+        "RAID AUROC ≥ live − 0.005": r["raid"]["auroc"] >= live["raid"]["auroc"] - 0.005 - e,
+        "RAID AI caught ≥ live − 3 points": r["raid"]["tpr1"] >= live["raid"]["tpr1"] - 0.03 - e,
+        "RAID human, 1 % point ≤ 1 % or live's rate":
+            r["raid"]["fpr1"] <= max(0.01, live["raid"]["fpr1"]) + e,
+        "RAID human, 5 % point ≤ 5 % or live's rate":
+            r["raid"]["fpr5"] <= max(0.05, live["raid"]["fpr5"]) + e,
+    }
+
+
+def blend_pick(R: dict, blends: list[str]) -> str | None:
+    ok = [b for b in blends if all(R[b]["checks"].values())]
+    return max(ok, key=lambda b: R[b]["edited_ai@1"]) if ok else None
+
+
+def blend_report(names: list[str], out: str) -> None:
+    blends = [n for n in names if n in BLENDS]
+    R, meta = measure(names)
+    for n in R:
+        R[n]["checks"] = blend_checks(R[n], R["A"])
+    best = blend_pick(R, blends)
+    pc = lambda q: f"{100 * q:.1f}"  # noqa: E731
+    ci = lambda q: f"{100 * q[0]:+.1f} to {100 * q[1]:+.1f}"  # noqa: E731
+    head = lambda n: f"{n} ({round(100 * BLENDS[n])} % P14)" if n in BLENDS else n  # noqa: E731
+    row = lambda lab, fn: f"| {lab} | " + " | ".join(fn(R[n]) for n in R) + " |"  # noqa: E731
+    yn = lambda b: "yes" if b else "**no**"  # noqa: E731
+    pol = (meta.kind == "paraphrase_polish_human").values
+    L = ["# Step 3, first part: blends of P14 with the live model, choosing part only", "",
+         f"Rules: docs section 14.11. Passed: **{best or 'none'}**. A is the live model "
+         "(2026.12.4). % flagged as AI at each model's own 1 % point unless stated. "
+         "The final-test texts are not scored.", "",
+         "| | " + " | ".join(head(n) for n in R) + " |", "|" + "---|" * (len(R) + 1),
+         row(f"**polished human** (n {pol.sum()})", lambda r: pc(r["polished@1"])),
+         row("95 % interval", lambda r: f"{pc(r['polished@1_ci'][0])} to {pc(r['polished@1_ci'][1])}"),
+         row("**edited AI, mean of six kinds**", lambda r: pc(r["edited_ai@1"])),
+         row("change against live, 95 % interval", lambda r: ci(r["edited_gain_ci"])),
+         row("**unedited AI**", lambda r: pc(r["kinds@1"]["direct_prompt"])),
+         row("change against live, 95 % interval", lambda r: ci(r["unedited_change_ci"])),
+         row("polished AI", lambda r: pc(r["kinds@1"]["paraphrase_polish_llm"])),
+         row("back-translated AI", lambda r: pc(r["kinds@1"]["paraphrase_back_translation_llm"])),
+         row("AI from example abstracts", lambda r: pc(r["kinds@1"]["prompt_few_shot"])),
+         row("SICO-prompted AI", lambda r: pc(r["kinds@1"]["prompt_SICO"])),
+         row("DIPPER-paraphrased AI", lambda r: pc(r["kinds@1"]["paraphrase_dipper_llm"])),
+         row("RAID abstracts (choose half), AUROC", lambda r: f"{r['raid']['auroc']:.4f}"),
+         row("RAID AI caught", lambda r: pc(r["raid"]["tpr1"])),
+         row("RAID human, 1 % point", lambda r: pc(r["raid"]["fpr1"])),
+         row("RAID human, 5 % point", lambda r: pc(r["raid"]["fpr5"]))]
+    L += [row(c, lambda r, c=c: yn(r["checks"][c])) for c in R["A"]["checks"]]
+    L += [row("**passes every check**", lambda r: "yes" if all(r["checks"].values()) else "no"), ""]
+    for kind, lab in [("direct_prompt", "Unedited AI"), ("paraphrase_polish_llm", "Polished AI"),
+                      ("paraphrase_back_translation_llm", "Back-translated AI")]:
+        gens = sorted({g for g in meta.llm[meta.kind == kind]})
+        L += [f"## {lab}, by generator", "", "| generator (n) | " + " | ".join(R) + " |",
+              "|" + "---|" * (len(R) + 1)]
+        for g in gens:
+            n = int(((meta.kind == kind) & (meta.llm == g)).sum())
+            L.append(row(f"{g} ({n})", lambda r, g=g: pc(r["kinds@1_by_llm"][f"{kind}|{g}"])))
+        L.append("")
+    print("\n".join(L))
+    with open(f"{out}.md", "w") as f:
+        f.write("\n".join(L))
+    with open(f"{out}.json", "w") as f:
+        json.dump({"passed": best, "blends": {b: BLENDS[b] for b in blends}, "models": R}, f,
+                  indent=1, default=float)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["candidates", "plan", "run", "derive", "build", "report"])
+    ap.add_argument("step", choices=["candidates", "plan", "run", "derive", "build", "report",
+                                    "blend-report"])
     ap.add_argument("names", nargs="*")
     ap.add_argument("--limit", type=int, help="pilot: first N papers of each split")
     ap.add_argument("--cap", type=int, default=CAP)
@@ -471,6 +567,8 @@ def main() -> None:
         run(a.limit, a.cap, a.workers)
     elif a.step == "report":
         report(a.names, a.out)
+    elif a.step == "blend-report":
+        blend_report(a.names, a.out)
     else:
         {"candidates": candidates, "plan": plan, "derive": derive, "build": build}[a.step]()
 

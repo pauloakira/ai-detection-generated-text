@@ -41,7 +41,7 @@ from .bench.budget import CPU_PRICE, MEM_PRICE, gpu_rate
 
 TIMEOUT_MIN = int(os.environ.get("RB_TIMEOUT_MIN", 20))
 STARTUP_TIMEOUT_S = 300
-PREP_TIMEOUT_S = 20 * 60
+PREP_TIMEOUT_S = int(os.environ.get("RB_PREP_TIMEOUT_MIN", 20)) * 60
 VOLUME = "aidetect-robust"
 TAG = "full-rs100000"
 S_REPO, S_REV = "GeorgeDrayson/modernbert-ai-detection", "08f218f1d05791ad99c26ede421f69c781a50360"
@@ -54,7 +54,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
                          "numpy>=1.26", "scikit-learn==1.9.1", "safetensors", "joblib>=1.4",
                          "scipy>=1.13")
          .env({"HF_HOME": "/tmp/hf", "TOKENIZERS_PARALLELISM": "true",
-               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN)})
+               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN), "RB_PREP_TIMEOUT_MIN": str(PREP_TIMEOUT_S // 60)})
          .add_local_python_source("pipeline"))
 vol = modal.Volume.from_name(VOLUME, create_if_missing=True)
 bench = modal.Volume.from_name("aidetect-bench")
@@ -170,6 +170,24 @@ def prepare_dev(extra: bool = False) -> dict:
     t.drop(columns="text").to_parquet("/rob/tokens.parquet", index=False)
     vol.commit()
     return info | {"windows": t.part.value_counts().to_dict()}
+
+
+@app.function(image=image, cpu=4, memory=16384, timeout=PREP_TIMEOUT_S, retries=0,
+              volumes={"/rob": vol})
+def prepare_fix() -> dict:
+    """Docs section 15.3: the repaired texts, already windowed locally (pipeline.glue_check)."""
+    import pandas as pd
+    from transformers import AutoTokenizer
+
+    from pipeline.textnorm import MAX_TOKENS
+
+    vol.reload()
+    t = pd.read_parquet("/rob/in/fix.parquet")
+    tok = AutoTokenizer.from_pretrained(S_REPO, revision=S_REV)
+    t["ids"] = tok(t.text.tolist(), truncation=True, max_length=MAX_TOKENS).input_ids
+    t.drop(columns="text").to_parquet("/rob/tokens.parquet", index=False)
+    vol.commit()
+    return t.part.value_counts().to_dict()
 
 
 @app.function(image=image, gpu="L4", cpu=4, memory=16384, timeout=TIMEOUT_MIN * 60, retries=0,
@@ -293,6 +311,14 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
                                 "/in/leak_index.npz")
         r = prepare.remote() if mode == "prepare" else prepare_dev.remote(mode == "prepare-step2")
         print(f"[robust] windows per part: {r}")
+        return
+    if mode == "prepare-fix":
+        ceiling = PREP_TIMEOUT_S * (4 * CPU_PRICE + 16 * MEM_PRICE)
+        if ceiling > max_usd:
+            raise SystemExit(f"ceiling ${ceiling:.2f} above --max-usd: nothing started")
+        with vol.batch_upload(force=True) as up:
+            up.put_file(str(DATASETS / "glue" / "fix.parquet"), "/in/fix.parquet")
+        print(f"[robust] windows per part: {prepare_fix.remote()}")
         return
     if mode == "fetch-weights":
         for name in parse_specs(specs):

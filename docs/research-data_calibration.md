@@ -1527,3 +1527,498 @@ live model's false-flag rate, and RAID's choose half. The 1,800 final sources st
   set therefore has fewer polished texts than planned.
 - The new polish matches DetectRL's strength: median similarity 0.58 in the pilot, DetectRL 0.57,
   2026.12.5 0.96.
+
+### 14.10 Step 2 result (2026-12-20): passed, with a loss on plain AI text
+
+Full table: [`step2_choose.md`](../research/data/reports/step2_choose.md). Choosing part only; the
+1,800 final sources are still unscored. Metered: **84,651 Poe points** of 150,000 and **$2.30** of
+$3.00 on Modal.
+
+| At each model's own 1 % point | Live 2026.12.4 | P, seeds 13 / 14 | Q, seeds 13 / 14 | P mix / Q mix |
+|---|---|---|---|---|
+| **Polished human flagged** (≤ 5.0 to pass) | **6.7 %** | 0.9 / **1.8 %** | 1.6 / 1.4 % | 2.2 / 2.0 % |
+| **Edited AI caught**, mean of six kinds (≥ 49.4 to pass) | **46.4 %** | 53.3 / **57.8 %** | 57.3 / 54.0 % | 54.8 / 55.3 % |
+| Typos, synonyms, both (AI) | 39 / 24 / 52 % | P14: 72 / 48 / 68 % | | |
+| Back-translated AI | 11.6 % | 15.2 / 18.8 % | 19.1 / 17.1 % | 17.2 / 16.8 % |
+| **Polished AI** | **72.9 %** | 55.0 / **62.9 %** | 57.1 / 57.6 % | 61.7 / 62.1 % |
+| **Unedited AI** | **82.3 %** | 72.3 / **77.7 %** | 74.3 / 75.7 % | 76.7 / 77.0 % |
+| AI written from example abstracts | 57.0 % | 47.3 / 52.0 % | 47.8 / 48.6 % | 51.7 / 50.5 % |
+| RAID AI (choose half) | 85.0 % | 84.4 / 85.1 % | 84.8 / 83.8 % | 85.4 / 85.0 % |
+
+- **All six variants pass** the rule of section 14.9. P14 (the live model's data plus the new texts,
+  seed 14) catches most edited AI and is the winner; Q13 is 0.5 points behind, which is chance.
+- **The threshold limit on our own polished texts changed nothing:** the gain comes from training.
+  At the live model's own rate of flagged polished humans, P14 catches 70.5 % of edited AI, live 46.6 %.
+- **The unexplained harm of 2026.12.5 is gone too.** Q holds its data and flags 1.4–1.6 %, against
+  12.6–13.9 % without the new texts.
+
+**What got worse, for P14 (95 % intervals, paired by paper):**
+
+- Polished AI: −10.1 points (−12.4 to −7.7). Within the six kinds, the gain comes from typos,
+  synonyms and back-translation, not from polish.
+- Unedited AI: −4.6 points (−6.6 to −2.7). **Section 14.4 allows a loss of 3 at most, so P14 as it
+  stands would probably fail the final test.** No variant meets that limit. The loss is nearly all
+  on Claude-instant (50 → 31 % caught); ChatGPT and Llama-2 stay at 99 %.
+- RAID humans at the 5 % point: 6.7 % (15 of 224) against 5.4 % with the live model's published
+  thresholds. Too few texts to tell from chance, but it would also miss the rule as measured.
+
+**Back-translated AI text is still mostly missed** (19 % caught).
+
+**Proposal for step 3.** P14 flags 1.8 % of polished human text where 6.2 % is allowed, so there is
+room to trade. Step 4 showed that averaging weights moves a model along that trade. So:
+
+1. First, mixes of P and Q with the live model, scored on the choosing part (about $0.30, no Poe).
+   This goes past the six variants of section 14.4, so it needs approval.
+2. Only if one mix meets **every** rule of section 14.4 that can be read on the choosing part: buy
+   test set B and do the one final scoring.
+3. DIPPER is no longer needed for training (P14: −1.8 points); it stays in test set B.
+
+**Notes on the run.** 861 polished pairs instead of 1,000 and 333 calibration texts instead of 400
+(similarity below 0.4). One translation job ran out of GPU memory and was repeated ($0.11). The first
+Poe pilot's texts were discarded (about 9,100 points).
+
+
+### 14.11 Step 3, first part: blend rules, fixed before any run (2026-12-20)
+
+The user approved **the blend check only**: about $0.30 of Modal and no Poe points. The code stops
+at **$0.50**. Buying test set B and the final scoring are not approved. Code:
+`pipeline/step2.py` (`blend-report`) and `pipeline/robust_modal.py` (`--mode score`).
+
+**Blends.** Weight averages of P14 and the live model's weights (2026.12.4), no training. Four
+blends, named by P14's share: **PA25, PA50, PA65, PA80**. Thresholds are set as in section 14.9,
+including the limit of 5 % on our 333 polished calibration abstracts. The live model keeps its own
+thresholds.
+
+**Pass rule.** It includes every rule of section 14.4 that can be read on the choosing part:
+DetectRL's 871 polished human texts and RAID's choose half. All at the 1 % point unless stated,
+and all against the live model:
+
+1. Polished human flagged ≤ 5.0 %. This is section 14.4's margin for the choosing part, which
+   protects the 6.2 % limit on the final test.
+2. Edited AI (mean of six kinds) at least 5 points higher, with a 95 % interval above zero
+   (paired by paper).
+3. Unedited AI at most 3 points lower.
+4. RAID: AUROC at most 0.005 lower, and AI caught at most 3 points lower.
+5. RAID human flagged ≤ 1 % at the 1 % point and ≤ 5 % at the 5 % point, or the live model's
+   own rate if that is higher.
+
+Of the blends that pass every check, the one catching most edited AI wins. If none passes, step 3
+stops and 2026.12.4 stays live. Our unseen fields and set B cannot be read on the choosing part, so
+they stay for the final test.
+
+**Bias.** Choosing among four blends on the same texts flatters the winner, as in step 2. The live
+model and P14 are reported for reference. For unedited, polished and back-translated AI, every
+generator is reported. The final-test texts stay unscored.
+
+### 14.12 Step 3, first part, result (2026-12-20): PA65 passes, narrowly
+
+Full table: [`step3_blends.md`](../research/data/reports/step3_blends.md). Choosing part only; the
+final-test texts are still unscored. Metered: **$0.26** of Modal ($0.25 scoring, $0.003 preparing),
+no Poe points.
+
+| At each model's own 1 % point | Live | P14 | PA25 | PA50 | **PA65** | PA80 |
+|---|---|---|---|---|---|---|
+| Polished human flagged (≤ 5.0) | 6.7 | 1.8 | 2.4 | 2.3 | **2.5** | 2.3 |
+| Edited AI caught (≥ 51.4, interval above 0) | 46.4 | 57.8 | 41.3 | 50.1 | **55.0** | 56.3 |
+| Unedited AI (≥ 79.3) | 82.3 | 77.7 | 75.8 | 77.8 | **80.0** | 78.4 |
+| Polished AI | 72.9 | 62.9 | 64.0 | 65.3 | **66.7** | 65.6 |
+| Back-translated AI | 11.6 | 18.8 | 9.0 | 13.2 | **16.1** | 17.0 |
+| RAID AI caught (≥ 82.0) | 85.0 | 85.1 | 81.0 | 83.9 | **85.6** | 85.3 |
+| RAID human, 5 % point (≤ 5.0) | 3.6 | 6.7 | 4.9 | 4.9 | **4.5** | 6.2 |
+
+- **Only PA65 passes every check** (65 % P14, 35 % live). It flags 2.5 % of polished human text
+  (interval 1.6–3.5) and catches 8.6 points more edited AI (7.6–9.7).
+- **The margins are thin, and the pick flatters PA65.** Unedited AI is down 2.3 points, but the
+  interval runs to −3.8, past the limit. Neighbouring blends lose 3.9 (PA80) and 4.5 (PA50), so
+  PA65 may be partly lucky. RAID humans at the 5 % point: 10 of 224, the limit is 11.
+- **Blending is not a straight line between the two models.** PA25 is worse than both on edited AI
+  and RAID; the gain only appears from about half P14 upwards.
+- **Claude-instant stays the weak spot.** On unedited AI, PA65 catches 38.9 % of its text (live
+  50.0, P14 31.1). The other three generators are at or above live (ChatGPT 100, PaLM 82.8, Llama-2
+  99.4). Polished Claude-instant text: 24.7 % (live 38.9).
+- **Polished AI is still 6.2 points below live** (66.7 against 72.9). Section 14.4 does not limit
+  this, but it is a real loss: ChatGPT 92.9 (95.4), PaLM 59.2 (66.5), Claude-instant 24.7 (38.9).
+
+**Next, only with the user's approval and figures:** the rest of step 3. Buy test set B
+(section 14.4), then score PA65 once on final A and B against 2026.12.4. PA65 can be rebuilt
+exactly from P14 and the live model's weights, both on the SSD. The thin margin on unedited AI
+means it may well fail there; if so, 2026.12.4 stays.
+
+## 15. Formatting audit (no training, no spend)
+
+### 15.1 Rules, fixed before any result (2026-12-20)
+
+The user approved the formatting audit only, with no Poe points or Modal money. The research
+review (a lead, not yet checked) reports this pattern. Human arXiv abstracts keep their source
+line wrapping, while generated text comes as one block. So a classifier on format alone separates
+the classes, and the cue reverses between benchmarks. Code: `pipeline/format_audit.py`.
+
+**What the model can see.** Our shared normaliser (section 2) already turns every newline,
+tab and whitespace run into one space. It also removes invisible characters and applies NFKC
+(which turns `…` into `...` and non-breaking spaces into spaces). Every training window and every
+scored text goes through it. So line wrapping and double spaces never reach the model. Curly
+quotes, apostrophes and dashes do, and so does `--`. One more cue survives: DetectRL deletes
+newlines without adding a space, which can join two words.
+
+**Two views of each text.** *raw*: as the source gives it. *model*: after the normaliser. Our
+training windows exist only in the model view. The verdict reads the model view, because that is
+what the detector learns from. The raw view shows whether the cue in the literature is present in
+our benchmarks at all.
+
+**Sets.** (a) The live model's fine-tuning windows and P14's. (b) DetectRL's choosing texts
+(section 14.4), only if the user allows the 51.5 MB download of `arxiv_2800.json`. (c) RAID
+abstracts and (d) DetectRL arXiv, choosing half only. The final-test halves are never loaded.
+
+**Probe.** Logistic regression on surface features only:
+
+- lines and line length
+- double spaces, runs of whitespace, tabs, edge whitespace
+- straight, curly and LaTeX quotes
+- em and en dashes, `--`, spaced hyphens
+- non-ASCII characters, `…`, invisible characters, other symbols
+
+Length is kept apart (log of characters and words), because length is partly content. A secondary
+probe adds spaces before punctuation and LaTeX markup. Each set is scored by grouped 5-fold
+cross-validation (grouped by document). The probe is also trained on each training set and tested
+on each benchmark, and the reverse, and between the benchmarks in the raw view.
+
+**Verdict, per training set, from the format-only probe in the model view:**
+
+- **Problem:** cross-validated AUROC ≥ 0.75 within the training set, **and** the probe trained
+  there scores ≤ 0.40 on RAID abstracts or DetectRL arXiv (the cue reverses).
+- **Not a problem:** within the training set < 0.65, no benchmark ≤ 0.40, and no benchmark with a
+  cue of its own (≥ 0.75 within it).
+- **Watch:** anything else.
+
+Also reported: format by class (median line length, shares with a newline, a double space, curly
+quotes, an em dash or non-ASCII characters) for human, polished human, AI and polished AI.
+
+**Part 2 (scoring before and after a normaliser) is not run.** It needs Modal and a figure from
+the user. Whitespace is already normalised, so a before-and-after test on whitespace would compare
+identical model inputs. It is worth running only for a cue that survives the normaliser.
+
+### 15.2 Result (2026-12-20): format is a "watch", and an artifact in our own human data
+
+Full tables: [`format_audit.md`](../research/data/reports/format_audit.md) and
+[`format_audit_glue.md`](../research/data/reports/format_audit_glue.md). Set (b), DetectRL's
+choosing texts, is not in yet: it waits for the download to be allowed. No spend.
+
+**Verdict by the rules of section 15.1: watch, for both training sets. It is not "problem".**
+
+| Format-only probe, model view | Within the set | Trained on ours, tested on RAID / DetectRL |
+|---|---|---|
+| Live model's training windows | 0.744 | 0.568 / 0.530 |
+| P14's training windows | 0.702 | 0.556 / 0.529 |
+| RAID abstracts (raw → model) | 0.923 → 0.630 | |
+| DetectRL arXiv (raw → model) | 0.629 → 0.621 | |
+
+- **The literature's cue is real in RAID, and our normaliser already removes it.** Raw RAID
+  human abstracts are line-wrapped: median line 75 characters, and every clean human text has a
+  newline. AI text mostly does not (39 % have a newline). Format alone gives 0.923 there, and 0.630
+  after the normaliser. Between the benchmarks the raw cue reverses (DetectRL → RAID 0.337), as
+  the review said. Our model never sees it.
+- **Nothing transfers or flips in the model view.** Every probe trained on our data and tested on
+  a benchmark scores 0.53–0.57. The reverse direction scores 0.45–0.53.
+- **The within-training 0.744 is mostly length.** In the model view a window has one line, so
+  "line length" is its length. Human windows are longer (median 2,436 characters, AI 1,320).
+  Length alone gives 0.761. The groups that are format, not length, stay at or below 0.64:
+  non-ASCII 0.635 (human 36 %, AI 11 %), quotes 0.587, dashes 0.530. Length does not transfer
+  to the benchmarks (0.50–0.56).
+
+**Found afterwards, outside the rules: sentences glued without a space.**
+
+- **In our own human training text.** 22 % of peS2o windows and 20 % of French thesis windows have
+  a full stop followed directly by the next sentence ("species.Another"). This happens in 0.3 % of
+  AI windows. It is in the source data (25 % of peS2o papers and 16.5 % of thesis abstracts), not
+  made by our pipeline.
+- **It survives our normaliser, so the model can see it.** On its own it separates our training
+  classes at 0.580 (0.420 with AI as positive). The model may have learned "glued sentence means
+  human".
+- **The risk.** Text from real PDFs would mostly have proper spaces, so it would look less human
+  than our training and calibration humans. That could raise false alarms on real theses. This is
+  a hypothesis, not yet measured.
+- **DetectRL has a stronger version.** It deletes newlines without a space, so 44 % of its clean
+  arXiv humans contain a glued word of 20+ letters ("spectroscopy.The"), against 1–2 % of AI. Its
+  polished humans have 0.8 % (the LLM re-spaces the text). So on DetectRL, polishing also removes
+  a mark of human text. That is one more reason polished humans get flagged there.
+
+**Next (part 2, needs a Modal figure):** score the live model, P14 and PA65 before and after one
+repair: a space after a glued full stop, plus straight quotes and one dash style. Score it on our
+calibration humans, RAID abstracts and DetectRL arXiv (choosing halves). The "before" scores are
+already on the SSD for all three models. Only the "after" side costs money.
+
+**Set (b) added (2026-12-20, after the user allowed the download).** The verdict does not change.
+On DetectRL's choosing texts, format alone gives 0.618 in the model view (raw 0.626). The probes
+trained on ours score 0.559 and 0.563 there. Glue: 26.6 % of clean human abstracts and 13.1 % of
+polished humans; glued words of 20+ letters in 44.8 % of clean humans against 0.6–1.0 % of AI
+text. `arxiv_2800.json` itself has its newlines already deleted ("ispresented"), so DetectRL's
+glued words cannot be repaired exactly. Only glue at a sentence end can be.
+
+### 15.3 Glued sentences, rules fixed before any scoring (2026-12-20)
+
+The user approved this part with **up to $0.35 of Modal** and no Poe points. Code:
+`pipeline/glue_check.py`. Nothing is retrained.
+
+**The repair is the one change made to the text.** One space is inserted where a lowercase word,
+then `.`, `!` or `?`, runs into a capitalised word ("species.Another" → "species. Another").
+Abbreviations such as "e.g.", "Fig.2" and "U.S.A." are left alone. Quotes, dashes and DetectRL's
+glued words are not touched. **Placebo:** on 1,000 human calibration windows that have no glue,
+the space at one random sentence boundary is removed. Only texts the repair changes are scored
+again: 1,701 calibration windows, 1,351 choosing texts, 629 RAID and DetectRL texts (choosing
+halves), and the placebo. That is 4,683 windows per model. Every other score is reused from the
+SSD. Models: the live model (2026.12.4), P14 and PA65.
+
+**What is reported.** For each model:
+
+- The same human windows before and after: mean change in logit (95 % interval, resampling papers)
+  and the share flagged at the old 1 % point. The same for AI windows with glue, and for the
+  placebo.
+- Thresholds refit on the repaired calibration text, as now.
+- At the 1 % point, before and after: recall and human flag rates on the choosing texts, RAID
+  abstracts and DetectRL arXiv; quantiles of human scores; the share of threshold-setting human
+  windows that contain glue.
+
+**Verdict, per model:**
+
+- **"Glued = human" was learned** if repairing glued human windows raises the mean logit (interval
+  above zero) **and** the placebo lowers it (interval below zero). **Not learned** if neither
+  holds. **Mixed** if one holds.
+- **It matters for false alarms** if, at the model's current 1 % threshold, repairing raises the
+  share of glued human windows flagged by at least 1 point, **or** the threshold-setting humans
+  (all of them, repaired) exceed 1.5 % flagged.
+
+### 15.4 Glued sentences, result (2026-12-20): learned, but it barely moves the 1 % point
+
+Full tables: [`glue_check.md`](../research/data/reports/glue_check.md). Metered: **$0.04 of
+Modal** ($0.038 scoring, $0.001 preparing) of the $0.35 approved; no Poe points. Choosing halves
+only; nothing retrained.
+
+**By the rules of section 15.3: "glued = human" was learned by all three models, and it does not
+matter for false alarms.**
+
+| The same windows, old thresholds | Live | P14 | PA65 |
+|---|---|---|---|
+| Human windows, glue repaired (n 1,681): mean logit change | **+0.26** (0.23–0.29) | +0.63 | +0.43 |
+| Placebo, glue added to clean human windows (n 1,000) | **−0.35** (−0.40 to −0.31) | −0.57 | −0.44 |
+| AI windows, glue repaired (n 20) | +0.25 | +0.54 | +0.42 |
+| Glued human windows flagged, before → after | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % |
+
+- **The models did learn it.** Repairing raises the score of 81–96 % of glued human windows, and
+  the placebo lowers 86–94 % of clean ones. P14 learned it most strongly.
+- **It hardly matters at the 1 % point.** Glued human calibration windows score far below the
+  threshold, so none crosses it. Refitting on the repaired calibration text moves the 1 % threshold
+  by less than 0.0001. Threshold-setting humans flagged: 0.1 % before and after.
+- **Where it does matter: polished text near the threshold.** After repair, the live model flags
+  more polished human text (choosing 6.7 → 7.8 %, DetectRL arXiv 5.6 → 6.2 %). It also catches
+  more polished AI (72.9 → 75.9 %). P14 and PA65 move by 0.0–0.6 points. So our polished-human
+  rates for the live model are about 1 point too low for properly spaced text. RAID does not move
+  (it has almost no glue).
+- **Where it comes from.** The text field of the source datasets: the peS2o paper text (25 % of
+  papers) and the English abstracts of `Zenodo-ML/Doctoral-Theses-France-1985-2025` (16.5 %). Our extraction (`pipeline/extract.py`)
+  copies those fields unchanged and adds no glue. DetectRL's `arxiv_2800.json` has the same
+  pattern, plus glued words, because its newlines were deleted. **How much of the calibration is
+  affected:** 18.1 % of the 6,749 human windows that set the live model's thresholds (peS2o 22.7 %,
+  theses 16.9 %). These are the calibration windows as reproduced here; the reproduced 1 % threshold
+  is 0.9859, against 0.9855 published for 2026.12.4.
+
+**What to do with it.** Repair glue in every text before training and scoring, at no cost:
+add the repair to the shared normaliser, and to the backend with it. It is worth doing at the next
+retraining, not on its own. The one measured effect is about 1 point on the live model's
+polished-human rate.
+
+## 16. Plan: four-class retraining (roadmap step 1, continued; not run, needs spend approval)
+
+Written 2026-12-20. Nothing here is approved: no generation, training or scoring until the user
+answers with figures. The research leads (review items 1, 6 and 8) are not checked; they are
+treated as leads.
+
+### 16.1 Why
+
+P14 taught one output that LLM polish is human in one case (polished human, label 0) and AI in
+another (polished AI, label 1). It lost 10 points on polished AI and 4.6 on unedited AI. Blending
+it with the live model (PA65) only moved it along the same trade. With four classes the model can
+learn "an LLM edited this" apart from "who wrote the content". The accusation then reads only the
+second.
+
+### 16.2 Design
+
+**Classes.** The label still says who wrote the content; the class adds whether a machine edited it.
+
+| Class | What | From |
+|---|---|---|
+| 0 human | original human text; human text with typos or swapped synonyms | papers, theses, benchmarks' human rows |
+| 1 machine-edited human | LLM-polished human (similarity ≥ 0.4); back-translated human | step 2, new polishes |
+| 2 AI | AI text, no edit (from a title or from example abstracts) | step 2, live data, new |
+| 3 edited AI | polished, LLM-paraphrased, back-translated, typo or synonym edits; AI with a quarter human sentences | step 2, new |
+
+Human text fully rewritten by an LLM stays out, as the user confirmed. Every variant of a base
+paper stays in that paper's split. The live model's binary rows are mapped by their attack field:
+human with no attack → 0; human after an LLM paraphrase → 1, after character attacks → 0;
+AI with no attack → 2; any other AI → 3.
+
+**Accusation rule.** Score s = P(AI) + P(edited AI) = 1 − P(class 0) − P(class 1). It enters
+calibration as one number, logit log(s / (1 − s)), exactly as today's single output does:
+
+- the same score map and fusion, fitted on the calibration train split;
+- 1 % and 5 % points as quantiles on clean human calibration windows (the maximum over pools);
+- the limit of section 14.9: at the 1 % point at most 5 % of the polished calibration humans
+  (333 now, about 430 after new papers);
+- the 5 % point never above the 1 % point.
+
+P(class 1) + P(class 3), "edited by an LLM", is kept for analysis only. It is not calibrated and
+not shown.
+
+**Head.** A plain four-class linear head. Four edit-extent buckets (EditLens) are left out: they
+need a graded amount of editing for every text, and ours are categories. Only polishes have a
+similarity score.
+
+**Variants, fixed now: four runs, seed 14, two epochs, 512 tokens.**
+
+| Run | Head | Learning rate | Extra |
+|---|---|---|---|
+| **V0** | binary (P14's recipe) | 2e-5 | control: the same data and normaliser, so V1 − V0 is the effect of four classes |
+| **V1** | four-class | 2e-5 | – |
+| **V2** | four-class | 5e-5 | the ModernBERT paper's value for base; risk of unstable runs, so the loss is checked for NaN |
+| **V3** | four-class | 2e-5 | + 0.1 × supervised contrastive loss over the four classes (temperature 0.1), class-balanced batches of 32 |
+
+There are no weight mixes: a four-class head cannot be averaged with a binary one. Token masking,
+false-positive-weighted selection and a generator head (item 6) are left for later, to keep the
+variants few.
+
+**Normaliser version 2.** Our normaliser (`textnorm.normalise`) gains a step 5: one space where a
+lowercase word, then `.`, `!` or `?`, runs into a capitalised word (section 15.3). It applies to
+every training, calibration and scoring window, so all windows are rebuilt. The live model stays
+compared as deployed (version 1, cached scores). It is also scored once under version 2, about
+$0.07, for information. **What the backend would need** (not changed now):
+
+1. `normalizer.py`: the same step, with the offset map pointing the inserted space at the
+   character after it. Line breaks are kept as now.
+2. `encoder.py`: softmax over all classes, and s = the sum of the AI classes read from
+   calibration, instead of the fixed `AI_CLASS = 1`.
+3. The calibration loader: read the new fields below, and refuse a calibration whose normaliser
+   version differs from its own.
+
+### 16.3 Data
+
+**Already on the SSD (step 2, 1,000 train-split and 400 calibration-split papers):**
+
+- 1,000 human originals and 999 AI abstracts
+- 861 polished pairs, plus 333 polished calibration humans
+- 500 + 500 back-translated texts
+- 300 + 300 typo and synonym edits
+- 399 mixed AI texts
+- the live model's 17,680 fine-tuning windows
+
+Generators: gpt-4o-mini, llama-3.3-70b, llama-4-maverick, claude-haiku-5.5, gemma-4-26b and
+gpt-5.4-mini.
+
+**The Claude-instant gap is probably an artifact (found 2026-12-20, from cached scores; not yet
+tested).** All 180 of Claude-instant's unedited texts in the choosing part begin with a chat preamble
+glued to the abstract ("Here is a 5 sentence abstract for the provided article title:Video ...").
+No other generator does this as a rule. Our generation cleaner strips such preambles, so the
+model never saw one. Google-PaLM texts with a preamble are also caught less often (72.7 % against
+83.4 %, n 11). **Stage 0** tests it: score Claude-instant and PaLM texts again with the preamble
+removed. That takes about 1,000 windows, two models, about $0.02.
+
+- If removing the preamble restores most of the gap, it is a DetectRL artifact. Real theses carry
+  no such preamble, so it is reported and not chased.
+- If not, an older Anthropic model is added to training, if Poe still serves one (checked free
+  from Poe's model list in the pilot). DetectRL's own Claude-instant training files stay out (rule
+  of section 14.3).
+
+**To generate (Poe), training and calibration.** 600 new train-split papers and 100 calibration
+papers (peS2o, dated up to 2021, the same overlap check):
+
+| Job | Calls |
+|---|---|
+| AI abstract from the title | 700 |
+| Polish of the human abstract (with 25 % reserve for polishes below 0.4) | 875 |
+| Polish of the AI abstract | 700 |
+| LLM paraphrase of an AI abstract ("in your own words"; class 3 only) | 600 |
+| **Total** | **≈ 2,900** |
+
+Generator mix:
+
+- About two thirds from the six step 2 generators.
+- About one third from newer, larger models: claude-sonnet-5.5, gpt-5.4, and gemini-3.8-flash
+  only if Poe lets its reasoning be switched off.
+- An older Anthropic model only if stage 0 calls for it.
+- grok-4.3 and deepseek-v4-flash stay held out for test set B.
+
+Shares are set after the pilot measures real points per call.
+
+### 16.4 Success rule, fixed now
+
+**Choosing**, on DetectRL's choosing texts and RAID's choose half. A variant is eligible if it
+meets every check of section 14.11 against the live model as deployed:
+
+1. polished human ≤ 5.0 %;
+2. edited AI ≥ live + 5, with a 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005, AI caught ≥ live − 3, humans within the 1 % / 5 % limits.
+
+Plus one new check: **5. polished AI ≥ live − 3**, the loss this plan is meant to fix. Of the
+eligible variants, the one catching most edited AI wins. Also reported, outside the rule: every
+generator, V1 − V0, and the live model under normaliser version 2. If none is eligible, stop:
+2026.12.4 stays.
+
+**Final, once, for the winner only:** DetectRL's 1,800 final sources and test set B, against the
+live model. The rules of section 14.4 apply, plus check 5.
+
+**Test set B is needed.** It is the only test on current generators: grok-4.3 and
+deepseek-v4-flash, never trained on. Read only its headline numbers (pass or fail, and the table
+of section 14.4), never its errors by text. Kept that way, B can serve one more candidate later.
+
+### 16.5 Cost
+
+Points per call measured in step 2: about 22 for the small models (75,500 points for 3,398
+calls). Larger models are priced at about 5 times that until the pilot measures them.
+
+| Stage and job | Poe expected | Poe worst | Modal expected | Modal worst |
+|---|---|---|---|---|
+| **0. Preamble test**, two models, about 1,000 windows | 0 | 0 | $0.02 | $0.10 |
+| **1a. Pilot**, 5 % of each job, and Poe's model list | 4,000 | 8,000 | – | – |
+| 1b. Training and calibration texts, about 2,900 calls | 80,000 | 120,000 | – | – |
+| 1c. Overlap check, windows rebuilt under normaliser v2, tokens | – | – | $0.10 | $0.25 |
+| 1d. Four training runs, L4, about 1,300 s each | – | – | $1.55 | $2.40 |
+| 1e. Choosing: four variants, plus the live model under v2 | – | – | $0.35 | $0.60 |
+| **2a. Test set B**, 2,000 texts by grok-4.3 and deepseek-v4-flash (section 14.5) | 85,000 | 150,000 | – | – |
+| 2b. B: back-translation and edits | – | – | $0.40 | $0.80 |
+| 2c. B: DIPPER, A100 (can be left out) | – | – | $2.50 | $5.00 |
+| 2d. Final scoring, once: winner and live on final A and B | – | – | $0.30 | $0.50 |
+| **Total** | **169,000** | **278,000** | **$5.22** | **$9.65** |
+
+The test set B figures use section 14.5's estimate, lowered because step 2 metered 37 % under its
+own estimate.
+
+**Proposed caps, in two approvals.** Each job stops itself below its cap.
+
+| Approval | Poe points | Modal |
+|---|---|---|
+| **Stages 0 and 1** (choosing only) | **120,000** | **$2.50** |
+| **Stage 2** (B and the final test), only if a variant is eligible | **150,000** | **$4.00** with DIPPER, **$1.50** without |
+
+The Poe balance is about 435,000 points. After both caps, at least 165,000 stay.
+
+### 16.6 App contract (for the Software side to scope)
+
+One calibrated score is still enough: `fusion` and `operating_points` keep their meaning.
+`calibration.json` would add:
+
+- `detectors.modernbert.num_labels` (4)
+- `detectors.modernbert.ai_classes` ([2, 3])
+- `detectors.modernbert.class_names`
+- `window.normaliser_version` (2)
+
+A missing field means today's binary model: label 1 is AI, normaliser version 1. A second shown
+score ("edited by an LLM") would need its own calibration and wording, and is not proposed now.
+
+### 16.7 Risks
+
+- A plain four-class head did worse than RACE's full method in the paper the review cites. V3 tests
+  the contrastive part, at low confidence.
+- Class 1 and class 3 can blur. Checking that only P(AI classes) accuses keeps polished humans
+  out of the accusation, but recall may still fall.
+- At 5e-5 (V2), runs may be unstable.
+- Choosing among four runs flatters the winner, as before.
+- The larger generators' cost per call is a guess until the pilot.

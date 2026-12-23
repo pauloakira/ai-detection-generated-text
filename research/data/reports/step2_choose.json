@@ -1,0 +1,387 @@
+{
+ "passed": "P14",
+ "n": {
+  "adversarial_character_word_human": 871,
+  "adversarial_word_human": 871,
+  "paraphrase_polish_human": 871,
+  "paraphrase_dipper_human": 869,
+  "paraphrase_back_translation_human": 865,
+  "adversarial_character_human": 861,
+  "paraphrase_back_translation_llm": 820,
+  "prompt_few_shot": 810,
+  "paraphrase_polish_llm": 805,
+  "adversarial_character_llm": 804,
+  "prompt_SICO": 799,
+  "adversarial_word_llm": 796,
+  "paraphrase_dipper_llm": 786,
+  "adversarial_character_word_llm": 783,
+  "direct_prompt": 716,
+  "abstract": 345
+ },
+ "models": {
+  "A": {
+   "thresholds": {
+    "0.01": 0.9858586124676404,
+    "0.05": 0.9714045600082907
+   },
+   "threshold_plain@1": 0.9858586124676404,
+   "own_cal_polished@1": 0.2222222222222222,
+   "raid": {
+    "auroc": 0.984725837463969,
+    "tpr1": 0.8498962851216293,
+    "fpr1": 0.004464285714285714,
+    "fpr5": 0.03571428571428571
+   },
+   "polished@1": 0.06659012629161883,
+   "polished@5": 0.25832376578645233,
+   "polished_plain@1": 0.06659012629161883,
+   "edited_ai@1": 0.463602168135925,
+   "edited_ai_equal_polished": 0.4656996597694136,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.3917910447761194,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.5185185185185185,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.23618090452261306,
+    "direct_prompt": 0.8226256983240223,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.11585365853658537,
+    "paraphrase_dipper_human": 0.028768699654775604,
+    "paraphrase_dipper_llm": 0.7900763358778626,
+    "paraphrase_polish_human": 0.06659012629161883,
+    "paraphrase_polish_llm": 0.7291925465838509,
+    "prompt_SICO": 0.7959949937421777,
+    "prompt_few_shot": 0.5703703703703704
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.08530805687203792,
+    "Claude-instant": 0.0625,
+    "Google-PaLM": 0.04184100418410042,
+    "Llama-2-70b": 0.07981220657276995
+   },
+   "polished@1_ci": [
+    0.04919348112779721,
+    0.08352632225368135
+   ],
+   "edited_gain_ci": [
+    0.0,
+    0.0
+   ],
+   "pass": false
+  },
+  "P13": {
+   "thresholds": {
+    "0.01": 0.9877445161791092,
+    "0.05": 0.9331668316061724
+   },
+   "threshold_plain@1": 0.9877445161791092,
+   "own_cal_polished@1": 0.006006006006006006,
+   "raid": {
+    "auroc": 0.9830192141914281,
+    "tpr1": 0.8440505374316425,
+    "fpr1": 0.004464285714285714,
+    "fpr5": 0.07589285714285714
+   },
+   "polished@1": 0.009184845005740528,
+   "polished@5": 0.09299655568312284,
+   "polished_plain@1": 0.009184845005740528,
+   "edited_ai@1": 0.5330210241006809,
+   "edited_ai_equal_polished": 0.6820577933504746,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.6865671641791045,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6526181353767561,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.42336683417085424,
+    "direct_prompt": 0.723463687150838,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.1524390243902439,
+    "paraphrase_dipper_human": 0.02186421173762946,
+    "paraphrase_dipper_llm": 0.732824427480916,
+    "paraphrase_polish_human": 0.009184845005740528,
+    "paraphrase_polish_llm": 0.5503105590062112,
+    "prompt_SICO": 0.772215269086358,
+    "prompt_few_shot": 0.4728395061728395
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.0,
+    "Claude-instant": 0.009615384615384616,
+    "Google-PaLM": 0.008368200836820083,
+    "Llama-2-70b": 0.018779342723004695
+   },
+   "polished@1_ci": [
+    0.0034051248195078256,
+    0.015081206496519721
+   ],
+   "edited_gain_ci": [
+    0.057742137469986604,
+    0.08209359738112572
+   ],
+   "pass": true
+  },
+  "P14": {
+   "thresholds": {
+    "0.01": 0.9886642059056937,
+    "0.05": 0.9060117988231216
+   },
+   "threshold_plain@1": 0.9886642059056937,
+   "own_cal_polished@1": 0.003003003003003003,
+   "raid": {
+    "auroc": 0.9830156363648609,
+    "tpr1": 0.8506505751461437,
+    "fpr1": 0.008928571428571428,
+    "fpr5": 0.06696428571428571
+   },
+   "polished@1": 0.018369690011481057,
+   "polished@5": 0.12055109070034443,
+   "polished_plain@1": 0.018369690011481057,
+   "edited_ai@1": 0.5778091252077256,
+   "edited_ai_equal_polished": 0.7051519395489674,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.7176616915422885,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6768837803320562,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.4836683417085427,
+    "direct_prompt": 0.776536312849162,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.1878048780487805,
+    "paraphrase_dipper_human": 0.026467203682393557,
+    "paraphrase_dipper_llm": 0.772264631043257,
+    "paraphrase_polish_human": 0.018369690011481057,
+    "paraphrase_polish_llm": 0.6285714285714286,
+    "prompt_SICO": 0.8060075093867334,
+    "prompt_few_shot": 0.519753086419753
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.009478672985781991,
+    "Claude-instant": 0.03365384615384615,
+    "Google-PaLM": 0.012552301255230125,
+    "Llama-2-70b": 0.018779342723004695
+   },
+   "polished@1_ci": [
+    0.009374611698478127,
+    0.027492987086770743
+   ],
+   "edited_gain_ci": [
+    0.10169789756738906,
+    0.12809749544949098
+   ],
+   "pass": true
+  },
+  "Q13": {
+   "thresholds": {
+    "0.01": 0.9881180557587382,
+    "0.05": 0.9628068954813399
+   },
+   "threshold_plain@1": 0.9881180557587382,
+   "own_cal_polished@1": 0.006006006006006006,
+   "raid": {
+    "auroc": 0.9828712605398561,
+    "tpr1": 0.8484819913256647,
+    "fpr1": 0.004464285714285714,
+    "fpr5": 0.05357142857142857
+   },
+   "polished@1": 0.016073478760045924,
+   "polished@5": 0.0642939150401837,
+   "polished_plain@1": 0.016073478760045924,
+   "edited_ai@1": 0.573312479927823,
+   "edited_ai_equal_polished": 0.7065460342162777,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.7313432835820896,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6947637292464879,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.48115577889447236,
+    "direct_prompt": 0.7430167597765364,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.19146341463414634,
+    "paraphrase_dipper_human": 0.0333716915995397,
+    "paraphrase_dipper_llm": 0.7697201017811705,
+    "paraphrase_polish_human": 0.016073478760045924,
+    "paraphrase_polish_llm": 0.5714285714285714,
+    "prompt_SICO": 0.7659574468085106,
+    "prompt_few_shot": 0.4777777777777778
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.004739336492890996,
+    "Claude-instant": 0.02403846153846154,
+    "Google-PaLM": 0.012552301255230125,
+    "Llama-2-70b": 0.023474178403755867
+   },
+   "polished@1_ci": [
+    0.008008468384783782,
+    0.02491506228765572
+   ],
+   "edited_gain_ci": [
+    0.09695301817614642,
+    0.12329900751319438
+   ],
+   "pass": true
+  },
+  "Q14": {
+   "thresholds": {
+    "0.01": 0.9887959228071569,
+    "0.05": 0.9270158979632341
+   },
+   "threshold_plain@1": 0.9887959228071569,
+   "own_cal_polished@1": 0.015015015015015015,
+   "raid": {
+    "auroc": 0.9819488126666847,
+    "tpr1": 0.8376390722232698,
+    "fpr1": 0.004464285714285714,
+    "fpr5": 0.08482142857142858
+   },
+   "polished@1": 0.013777267508610792,
+   "polished@5": 0.09758897818599312,
+   "polished_plain@1": 0.013777267508610792,
+   "edited_ai@1": 0.5400442833288314,
+   "edited_ai_equal_polished": 0.6949235904095902,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.6878109452736318,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6602809706257982,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.39949748743718594,
+    "direct_prompt": 0.7569832402234636,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.17073170731707318,
+    "paraphrase_dipper_human": 0.0333716915995397,
+    "paraphrase_dipper_llm": 0.7455470737913485,
+    "paraphrase_polish_human": 0.013777267508610792,
+    "paraphrase_polish_llm": 0.5763975155279503,
+    "prompt_SICO": 0.7709637046307884,
+    "prompt_few_shot": 0.48641975308641977
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.0,
+    "Claude-instant": 0.02403846153846154,
+    "Google-PaLM": 0.012552301255230125,
+    "Llama-2-70b": 0.018779342723004695
+   },
+   "polished@1_ci": [
+    0.006872655641793861,
+    0.021840338471317337
+   ],
+   "edited_gain_ci": [
+    0.06433192600948025,
+    0.08859865448694869
+   ],
+   "pass": true
+  },
+  "PS25": {
+   "thresholds": {
+    "0.01": 0.986253752048638,
+    "0.05": 0.9042367533790253
+   },
+   "threshold_plain@1": 0.986253752048638,
+   "own_cal_polished@1": 0.003003003003003003,
+   "raid": {
+    "auroc": 0.9825206335362731,
+    "tpr1": 0.8537620214972657,
+    "fpr1": 0.013392857142857142,
+    "fpr5": 0.07142857142857142
+   },
+   "polished@1": 0.021814006888633754,
+   "polished@5": 0.1079219288174512,
+   "polished_plain@1": 0.021814006888633754,
+   "edited_ai@1": 0.5477606525448354,
+   "edited_ai_equal_polished": 0.6515484113466176,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.6728855721393034,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6577266922094508,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.4045226130653266,
+    "direct_prompt": 0.7667597765363129,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.1719512195121951,
+    "paraphrase_dipper_human": 0.03222094361334868,
+    "paraphrase_dipper_llm": 0.7620865139949109,
+    "paraphrase_polish_human": 0.021814006888633754,
+    "paraphrase_polish_llm": 0.6173913043478261,
+    "prompt_SICO": 0.7709637046307884,
+    "prompt_few_shot": 0.5172839506172839
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.009478672985781991,
+    "Claude-instant": 0.02403846153846154,
+    "Google-PaLM": 0.02510460251046025,
+    "Llama-2-70b": 0.028169014084507043
+   },
+   "polished@1_ci": [
+    0.012599150308336865,
+    0.03121749813699623
+   ],
+   "edited_gain_ci": [
+    0.07263338950675871,
+    0.0964783785530725
+   ],
+   "pass": true
+  },
+  "QS25": {
+   "thresholds": {
+    "0.01": 0.9863430735823231,
+    "0.05": 0.949058146327961
+   },
+   "threshold_plain@1": 0.9863430735823231,
+   "own_cal_polished@1": 0.006006006006006006,
+   "raid": {
+    "auroc": 0.9820115298618033,
+    "tpr1": 0.8499905713746936,
+    "fpr1": 0.004464285714285714,
+    "fpr5": 0.049107142857142856
+   },
+   "polished@1": 0.01951779563719862,
+   "polished@5": 0.07807118254879448,
+   "polished_plain@1": 0.01951779563719862,
+   "edited_ai@1": 0.552808521961594,
+   "edited_ai_equal_polished": 0.6692762856591946,
+   "kinds@1": {
+    "abstract": 0.0,
+    "adversarial_character_human": 0.0,
+    "adversarial_character_llm": 0.6890547263681592,
+    "adversarial_character_word_human": 0.0,
+    "adversarial_character_word_llm": 0.6679438058748404,
+    "adversarial_word_human": 0.0,
+    "adversarial_word_llm": 0.40326633165829145,
+    "direct_prompt": 0.7695530726256983,
+    "paraphrase_back_translation_human": 0.0,
+    "paraphrase_back_translation_llm": 0.16829268292682928,
+    "paraphrase_dipper_human": 0.04027617951668585,
+    "paraphrase_dipper_llm": 0.767175572519084,
+    "paraphrase_polish_human": 0.01951779563719862,
+    "paraphrase_polish_llm": 0.6211180124223602,
+    "prompt_SICO": 0.7622027534418022,
+    "prompt_few_shot": 0.5049382716049383
+   },
+   "polished@1_by_llm": {
+    "ChatGPT": 0.004739336492890996,
+    "Claude-instant": 0.014423076923076924,
+    "Google-PaLM": 0.029288702928870293,
+    "Llama-2-70b": 0.028169014084507043
+   },
+   "polished@1_ci": [
+    0.010368663594470046,
+    0.028220707794087876
+   ],
+   "edited_gain_ci": [
+    0.07723008449293343,
+    0.10212345579453394
+   ],
+   "pass": true
+  }
+ }
+}
