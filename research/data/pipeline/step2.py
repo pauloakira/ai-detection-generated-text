@@ -366,8 +366,9 @@ def pick(R: dict) -> str | None:
     return max(ok, key=lambda k: R[k]["edited_ai@1"]) if ok else None
 
 
-def measure(names: list[str]) -> tuple[dict, pd.DataFrame]:
-    """Every number of the choosing part for the live model A and `names`."""
+def measure(names: list[str], live_rule: tuple = ("A",)) -> tuple[dict, pd.DataFrame]:
+    """Every number of the choosing part for the live model A and `names`. Models in
+    `live_rule` keep the live model's thresholds (no polished-calibration limit)."""
     from .robust import SCORES, cal_table, calibrate, live_bench, measures, text_scores
     from .stage1 import EDITED, HUMAN
     from .train import threshold_at_fpr
@@ -378,7 +379,7 @@ def measure(names: list[str]) -> tuple[dict, pd.DataFrame]:
         cp = c["fused"](pd.read_parquet(SCORES / n / "calp.parquet").logit.values)
         th = dict(c["thresholds"])
         plain = th[0.01]
-        if n != "A":            # the live model keeps its own rule
+        if n not in live_rule:  # the live model keeps its own rule
             th[0.01] = max(plain, threshold_at_fpr(cp, POLISHED_CAL_MAX))
             th[0.05] = min(th[0.05], th[0.01])
         x = pd.read_parquet(SCORES / n / "dev.parquet")

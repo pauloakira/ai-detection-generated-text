@@ -271,9 +271,95 @@ def build() -> None:
     print(f"[fourclass] polished calibration humans: {len(old)} + {len(c)} windows")
 
 
+# ------------------------------------------------------------------------------ choosing report
+VARIANTS = {"V0": "binary control, lr 2e-5", "V1": "four-class, lr 2e-5",
+            "V2": "four-class, lr 5e-5", "V3": "four-class + contrastive, lr 2e-5"}
+RECIPES = {"V0": {"data": "fc2", "num_labels": 2, "lr": 2e-5},
+           "V1": {"data": "fc4", "num_labels": 4, "lr": 2e-5},
+           "V2": {"data": "fc4", "num_labels": 4, "lr": 5e-5},
+           "V3": {"data": "fc4", "num_labels": 4, "lr": 2e-5, "balanced": True, "supcon": 0.1}}
+INFO = ("Av2",)        # the live model's weights scored on version 2 windows, outside the rule
+KINDS = {"direct_prompt": "Unedited AI", "paraphrase_polish_llm": "Polished AI",
+         "paraphrase_back_translation_llm": "Back-translated AI",
+         "paraphrase_dipper_llm": "DIPPER-paraphrased AI", "prompt_few_shot": "AI from example abstracts",
+         "prompt_SICO": "SICO-prompted AI", "paraphrase_polish_human": "Polished human"}
+
+
+def checks(r: dict, live: dict) -> dict[str, bool]:
+    """Section 16.4: section 14.11's checks plus polished AI."""
+    k, lk = r["kinds@1"], live["kinds@1"]
+    return step2.blend_checks(r, live) | {
+        "polished AI ≥ live − 3 points":
+            k["paraphrase_polish_llm"] >= lk["paraphrase_polish_llm"] - 0.03 - 1e-9}
+
+
+def pick(R: dict) -> str | None:
+    ok = [v for v in VARIANTS if v in R and all(R[v]["checks"].values())]
+    return max(ok, key=lambda v: R[v]["edited_ai@1"]) if ok else None
+
+
+def report(names: list[str], out: str) -> None:
+    R, meta = step2.measure(names, live_rule=("A", *INFO))
+    for n in R:
+        R[n]["checks"] = checks(R[n], R["A"])
+    best = pick(R)
+    pc = lambda q: f"{100 * q:.1f}"  # noqa: E731
+    ci = lambda q: f"{100 * q[0]:+.1f} to {100 * q[1]:+.1f}"  # noqa: E731
+    row = lambda lab, fn: f"| {lab} | " + " | ".join(fn(R[n]) for n in R) + " |"  # noqa: E731
+    yn = lambda b: "yes" if b else "**no**"  # noqa: E731
+    pol = (meta.kind == "paraphrase_polish_human").values
+    cnt = meta.kind.value_counts()
+    L = ["# Four-class retraining, stage 1: choosing part only", "",
+         f"Rules: docs sections 16.4 and 16.9. Eligible and chosen: **{best or 'none'}**. "
+         "A is the live model (2026.12.4) as deployed; Av2 is the same weights on version 2 "
+         "windows, for information. % flagged as AI at each model's own 1 % point unless stated. "
+         "No final-test text and no test set B was scored.", "",
+         "| | " + " | ".join(R) + " |", "|" + "---|" * (len(R) + 1),
+         row("what", lambda r: ""),
+         row(f"**polished human** (n {pol.sum()})", lambda r: pc(r["polished@1"])),
+         row("95 % interval", lambda r: f"{pc(r['polished@1_ci'][0])} to {pc(r['polished@1_ci'][1])}"),
+         row("**edited AI, mean of six kinds**", lambda r: pc(r["edited_ai@1"])),
+         row("change against live, 95 % interval", lambda r: ci(r["edited_gain_ci"])),
+         row("**unedited AI**", lambda r: pc(r["kinds@1"]["direct_prompt"])),
+         row("change against live, 95 % interval", lambda r: ci(r["unedited_change_ci"]))]
+    L[6] = "| what | " + " | ".join(VARIANTS.get(n, "live" if n == "A" else "live, v2")
+                                   for n in R) + " |"
+    L += [row(f"{lab} (n {cnt[k]})", lambda r, k=k: pc(r["kinds@1"][k]))
+          for k, lab in KINDS.items() if k in cnt and k not in ("paraphrase_polish_human",)]
+    L += [row(f"{k} (n {cnt[k]})", lambda r, k=k: pc(r["kinds@1"][k]))
+          for k in sorted(cnt.index) if k not in KINDS]
+    L += [row("polished human, without the polish limit on the threshold",
+              lambda r: pc(r["polished_plain@1"])),
+          row("polished human, 5 % point", lambda r: pc(r["polished@5"])),
+          row("our own polished calibration texts", lambda r: pc(r["own_cal_polished@1"])),
+          row("RAID abstracts (choose half), AUROC", lambda r: f"{r['raid']['auroc']:.4f}"),
+          row("RAID AI caught", lambda r: pc(r["raid"]["tpr1"])),
+          row("RAID human, 1 % point", lambda r: pc(r["raid"]["fpr1"])),
+          row("RAID human, 5 % point", lambda r: pc(r["raid"]["fpr5"]))]
+    L += [row(c, lambda r, c=c: yn(r["checks"][c])) for c in R["A"]["checks"]]
+    L += [row("**eligible (every check)**", lambda r: "yes" if all(r["checks"].values()) else "no"),
+          ""]
+    for kind, lab in KINDS.items():
+        gens = sorted({g for g in meta.llm[meta.kind == kind]})
+        L += [f"## {lab}, by generator", "", "| generator (n) | " + " | ".join(R) + " |",
+              "|" + "---|" * (len(R) + 1)]
+        for g in gens:
+            n = int(((meta.kind == kind) & (meta.llm == g)).sum())
+            L.append(row(f"{g} ({n})", lambda r, g=g: pc(r["kinds@1_by_llm"][f"{kind}|{g}"])))
+        L.append("")
+    print("\n".join(L))
+    with open(f"{out}.md", "w") as f:
+        f.write("\n".join(L))
+    with open(f"{out}.json", "w") as f:
+        json.dump({"chosen": best, "variants": VARIANTS, "recipes": RECIPES, "models": R}, f,
+                  indent=1, default=float)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["candidates", "plan", "run", "meter", "build"])
+    ap.add_argument("cmd", choices=["candidates", "plan", "run", "meter", "build", "report"])
+    ap.add_argument("--names", default="V0,V1,V2,V3,Av2")
+    ap.add_argument("--out", default="reports/fourclass_choose")
     ap.add_argument("--pay", action="store_true")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--cap", type=int, default=CAP)
@@ -285,5 +371,7 @@ if __name__ == "__main__":
         if a.cap > CAP:
             sys.exit(f"--cap above {CAP}")
         run(a.limit, a.cap, a.workers)
+    elif a.cmd == "report":
+        report(a.names.split(","), a.out)
     else:
         {"candidates": candidates, "plan": plan, "meter": meter, "build": build}[a.cmd]()
