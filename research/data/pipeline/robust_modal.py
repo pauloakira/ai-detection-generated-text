@@ -175,7 +175,7 @@ def prepare_dev(extra: bool = False) -> dict:
 @app.function(image=image, cpu=4, memory=16384, timeout=PREP_TIMEOUT_S, retries=0,
               volumes={"/rob": vol})
 def prepare_fix() -> dict:
-    """Docs section 15.3: the repaired texts, already windowed locally (pipeline.glue_check)."""
+    """Windows made locally (key, part, text), e.g. pipeline.glue_check or pipeline.fourclass."""
     import pandas as pd
     from transformers import AutoTokenizer
 
@@ -288,7 +288,8 @@ def _fetch(prefix: str, dest: Path) -> int:
 
 @app.local_entrypoint()
 def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
-         with_cal: bool = True, runs: str = "", save_weights: bool = False, dest: str = ""):
+         with_cal: bool = True, runs: str = "", save_weights: bool = False, dest: str = "",
+         src: str = "glue/fix.parquet"):
     from .paths import DATASETS, SSD, WINDOWS
 
     if mode in ("prepare", "prepare-dev", "prepare-step2"):
@@ -317,7 +318,7 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
         if ceiling > max_usd:
             raise SystemExit(f"ceiling ${ceiling:.2f} above --max-usd: nothing started")
         with vol.batch_upload(force=True) as up:
-            up.put_file(str(DATASETS / "glue" / "fix.parquet"), "/in/fix.parquet")
+            up.put_file(str(DATASETS / src), "/in/fix.parquet")
         print(f"[robust] windows per part: {prepare_fix.remote()}")
         return
     if mode == "fetch-weights":

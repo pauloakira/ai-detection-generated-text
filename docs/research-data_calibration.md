@@ -2114,3 +2114,27 @@ For a binary head it equals today's logit.
 
 **Choosing and reporting** follow section 16.4 unchanged. Read on the choosing texts only; no
 final-test text or test set B is touched.
+
+### 16.10 Pilot: points per call, and the shares set from it
+
+The pilot (first 30 train and 5 calibration papers, 125 calls, one failure) cost **12,781 points**:
+about three times the plan's 4,000. Points per call, as measured by the balance after each
+one-generator chunk:
+
+| Generator | AI abstract | Edits | Note |
+|---|---|---|---|
+| claude-sonnet-4.5 | 848 | 435 | Poe bills about 3,000 prompt tokens per call |
+| claude-sonnet-5.5 | 237 | 193 | |
+| gpt-5.4 | 117 | 138 | |
+| claude-haiku-5.5 | 132 | 21 | 380 hidden reasoning tokens on abstracts |
+| gpt-5.4-mini | 32 | 35 | |
+| gemma-4-26b, gpt-4o-mini, llama-3.3-70b, llama-4-maverick | 5–8 | 9–14 | |
+
+With even shares the run would cost about 260,000 points. So, as section 16.3 allows, the three
+expensive models keep their slots only on the first train papers: claude-sonnet-4.5 up to paper
+80, claude-sonnet-5.5 up to 200, gpt-5.4 up to 250. Their other slots go to step 2's six, by
+paper position. No calibration paper gets them after the pilot's five.
+
+That leaves 32 calls for claude-sonnet-4.5, 91 for claude-sonnet-5.5 and 111 for gpt-5.4, about
+9 % of the 2,500 instead of a third. The expected total is 96,000 points, under the self-stop at
+115,000. Nothing has been scored.

@@ -75,12 +75,14 @@ def sentences(text: str) -> list[str]:
 
 
 # ------------------------------------------------------------------------------ sources
-def candidates() -> None:
+def candidates(out=None, n_train: int = N_TRAIN, n_cal: int = N_CAL, seed: int = SEED,
+               exclude: frozenset = frozenset()) -> None:
     from .extract import _local
     from .lang import is_english
 
+    out = out or OUT
     have = set().union(*(pd.read_parquet(DOCS / f).id.astype(str)
-                         for f in ("pes2o_meta.parquet", "pes2o_x_meta.parquet")))
+                         for f in ("pes2o_meta.parquet", "pes2o_x_meta.parquet"))) | set(exclude)
     rows = []
     for path in _local("pes2o"):
         with gzip.open(path, "rt") as fh:
@@ -105,18 +107,18 @@ def candidates() -> None:
     d = d[n.between(80, 350) & d.title.str.len().between(20, 300) & (letters >= 0.75)
           & d.abstract.str.contains(r"[.!?)]$") & (d.abstract.map(sentences).map(len) >= 3)
           & d.split.isin(["train", "calib"]) & ~("pes2o:" + d.field).isin(UNSEEN_FIELDS)]
-    d = d.sample(frac=1.0, random_state=SEED)
+    d = d.sample(frac=1.0, random_state=seed)
     parts = []
-    for split, k in (("train", N_TRAIN), ("calib", N_CAL)):
+    for split, k in (("train", n_train), ("calib", n_cal)):
         k = int(k * RESERVE)
         g, ka = d[d.split == split], int(round(k * ARXIV_SHARE))
         a = g.field.isin(ARXIV_LIKE)
         for s, m in ((g[a], ka), (g[~a], k - ka)):
             s = s.head(6 * m)                 # language check on a few, not on all
             parts.append(s[s.title.map(is_english) & s.abstract.map(is_english)].head(m))
-    c = pd.concat(parts).sample(frac=1.0, random_state=SEED).reset_index(drop=True)
-    OUT.mkdir(parents=True, exist_ok=True)
-    c.to_parquet(OUT / "candidates.parquet", index=False)
+    c = pd.concat(parts).sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    out.mkdir(parents=True, exist_ok=True)
+    c.to_parquet(out / "candidates.parquet", index=False)
     print(f"[step2] {len(d)} usable; kept {c.split.value_counts().to_dict()}; fields "
           f"{c.field.value_counts().head(8).to_dict()}")
 

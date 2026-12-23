@@ -184,14 +184,15 @@ def translate(rows: list[dict]) -> dict:
 
 
 @app.local_entrypoint()
-def main(mode: str, max_usd: float, limit: int = 0):
+def main(mode: str, max_usd: float, limit: int = 0, out: str = ""):
     import json
 
     import pandas as pd
 
-    from .paths import SSD
+    from .paths import DATASETS, SSD
     from .step2 import OUT
 
+    OUT = DATASETS / out if out else OUT  # noqa: N806 - e.g. --out fourclass
     cpu = 4 * CPU_PRICE + 16 * MEM_PRICE
     ceiling = CHECK_S * cpu if mode == "check" else (TRANSLATE_S + STARTUP_S) * gpu_rate("L4")
     print(f"[step2] {mode}: hard ceiling ${ceiling:.2f} (max ${max_usd:.2f})")
