@@ -2138,3 +2138,41 @@ paper position. No calibration paper gets them after the pilot's five.
 That leaves 32 calls for claude-sonnet-4.5, 91 for claude-sonnet-5.5 and 111 for gpt-5.4, about
 9 % of the 2,500 instead of a third. The expected total is 96,000 points, under the self-stop at
 115,000. Nothing has been scored.
+
+### 16.11 Stage 1 data, as generated
+
+The Poe run finished on 2026-12-23: **95,663 points for 2,501 calls**, against the 120,000
+approved, so 339,886 points are left. Two calls failed: a safety-filter refusal and an answer cut
+off at the length limit.
+
+| Generator | Calls | Points | Per call |
+|---|---|---|---|
+| claude-haiku-5.5 | 371 | 17,917 | 48 |
+| claude-sonnet-4.5 | 32 | 15,306 | 478 |
+| claude-sonnet-5.5 | 91 | 19,407 | 213 |
+| gpt-5.4 | 111 | 14,662 | 132 |
+| gpt-5.4-mini | 386 | 14,572 | 38 |
+| gemma-4-26b, gpt-4o-mini, llama-3.3-70b, llama-4-maverick | 1,510 | 13,799 | 6–13 |
+
+**Kept by step 2's filters.**
+
+| Text | Kept | Note |
+|---|---|---|
+| Original human abstracts | 600 | |
+| AI abstracts | 600 | |
+| Paraphrased AI | 598 | |
+| Polished human / AI pairs | 505 | 109 human polishes fell below similarity 0.4, so 90 twins were dropped |
+| Polished calibration humans | 81 | |
+
+**Training windows (normaliser version 2).**
+
+| Class | Windows |
+|---|---|
+| 0 human | 8,956 |
+| 1 machine-edited human | 1,871 |
+| 2 AI | 12,224 |
+| 3 edited AI | 3,163 |
+| **Total** | **26,214**, plus the live monitor set of 1,474 |
+
+The calibration polish limit now reads 414 windows, step 2's 333 plus 81. In the version 2
+scoring set, the repair changed 3,683 of 43,887 windows.
