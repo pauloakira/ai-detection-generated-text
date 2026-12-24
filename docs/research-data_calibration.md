@@ -2176,3 +2176,74 @@ off at the length limit.
 
 The calibration polish limit now reads 414 windows, step 2's 333 plus 81. In the version 2
 scoring set, the repair changed 3,683 of 43,887 windows.
+
+### 16.12 Stage 1 result: no variant is eligible; 2026.12.4 stays
+
+Full table: `reports/fourclass_choose.md`. Choosing texts only; no final-test text and no test set
+B was scored. All figures are at each model's own 1 % point.
+
+| | Live | V0 binary | V1 4-class | V2 4-class, 5e-5 | V3 4-class + SupCon |
+|---|---|---|---|---|---|
+| Polished human (≤ 5.0) | 6.7 | 0.7 | 2.2 | 1.5 | 1.4 |
+| Edited AI, mean of six kinds (≥ live + 5) | 46.4 | 50.6 | 63.4 | **67.0** | 61.9 |
+| Unedited AI (≥ live − 3) | 82.3 | 73.6 ✗ | 78.9 ✗ | 81.1 | 78.2 ✗ |
+| Polished AI (≥ live − 3) | 72.9 | 56.6 ✗ | 63.0 ✗ | 67.8 ✗ | 63.0 ✗ |
+| RAID AUROC (≥ live − 0.005) | 0.9847 | 0.9838 | 0.9797 ✗ | 0.9852 | 0.9718 ✗ |
+| RAID AI caught (≥ live − 3) | 85.0 | 81.1 ✗ | 84.6 | 85.6 | 77.7 ✗ |
+| RAID human, 5 % point (≤ 5 % or live) | 3.6 | 5.8 ✗ | 7.6 ✗ | 6.7 ✗ | 7.1 ✗ |
+| Checks failed | – | 5 | 5 | **2** | 6 |
+
+**What the four classes did.** Against its binary control V0 (same data, same normaliser), V1
+catches 12.8 more points of edited AI and 5.3 more unedited AI, and recovers 6.4 points of
+polished AI. Polished humans rise from 0.7 to 2.2. Without four classes, P14's trade comes back
+worse. The four classes are what helps.
+
+**V2 came closest** but fails two checks:
+
+- **Polished AI:** 67.8 against a floor of 69.9.
+- **RAID human windows at the 5 % point:** 6.7 % against 5 %, where live is 3.6 %.
+
+V2 is better than live on polished human (−5.2), edited AI (+20.6), back-translated AI (+20.5),
+character and word attacks (+24 to +40), and equal on unedited AI and RAID AUROC. The contrastive
+term (V3) hurt RAID and recall; it is not worth pursuing at this size.
+
+**What got worse.**
+
+- **Claude-instant**, in every variant. V2 against live:
+  - polished: 16.2 against 38.9;
+  - unedited: 42.8 against 50.0.
+- **Polished AI by PaLM**, in V0 and V3, about −20.
+
+claude-sonnet-4.5 in training (32 calls) did not help Claude-instant. The model seems to learn that
+a polish moves text toward human, and Claude-instant's polished texts sit closest to human.
+
+**Normaliser version 2 on the live weights (Av2, outside the rule).**
+
+- Polished human: 6.7 → 7.8.
+- Edited AI: +0.5.
+- Unedited AI: +0.8.
+- RAID unchanged.
+
+This is the same direction as the glue check (section 15.4).
+
+**Spend.**
+
+| | Spent | Approved |
+|---|---|---|
+| Poe | 95,663 points | 120,000 |
+| Modal | $1.83 | $2.50 |
+
+The Modal figure breaks down as:
+
+| Job | Modal |
+|---|---|
+| Stage 0 | $0.019 |
+| Overlap check | $0.006 |
+| Version 2 windows | $0.007 |
+| Four training runs | about $1.47 |
+| Scoring five models | about $0.33 |
+
+Modal amounts are estimated from billed seconds at the L4 and CPU rates. Weights for V0–V3 are
+in SSD staging (`datasets/staging_models/fourclass-20261223`). The Modal volume
+`aidetect-robust` is deleted and nothing is left running. Choosing among four runs flatters the
+best, so V2's near miss is an upper estimate.
