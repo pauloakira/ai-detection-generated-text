@@ -2247,3 +2247,278 @@ Modal amounts are estimated from billed seconds at the L4 and CPU rates. Weights
 in SSD staging (`datasets/staging_models/fourclass-20261223`). The Modal volume
 `aidetect-robust` is deleted and nothing is left running. Choosing among four runs flatters the
 best, so V2's near miss is an upper estimate.
+
+## 17. Plan: one more four-class round on V2's recipe (not run, needs spend approval)
+
+Written 2026-12-24. The user approved writing this plan, not spending: no Poe points and no Modal
+money until the user answers with figures. Nothing here has been generated, trained or scored.
+
+### 17.1 What V2 missed
+
+V2 (four classes, learning rate 5e-5, normaliser version 2) failed two of the five checks of
+section 16.4. The cached scores say more about each failure than the headline table does.
+
+**Polished AI (67.8 against a floor of 69.9) is a Claude-instant problem.**
+
+| Polished AI, flagged at 1 % | n | Live | V2 |
+|---|---|---|---|
+| ChatGPT | 197 | 95.4 | 95.4 |
+| Llama-2-70b | 192 | 92.2 | 95.8 |
+| Google-PaLM | 218 | 66.5 | 65.1 |
+| Claude-instant | 198 | 38.9 | 16.2 |
+| Without Claude-instant | 607 | 84.0 | 84.6 |
+| All | 805 | 72.9 | 67.8 |
+
+Claude-instant's −22.7 points cost the mean 5.6 points, more than the whole drop of 5.1. On the
+other three generators V2 is level with live or above it. With the others unchanged, V2 would have
+to catch about 25 % of Claude-instant's polished texts (now 16.2 %) to pass. **So more edited-AI
+training text helps this check only if it moves Claude-instant.** Edited AI is still the smallest
+AI class (3,163 windows against 12,224), and class weights already count each class-3 window about
+twice. More class-3 text adds variety, not weight.
+
+**RAID humans at the 5 % point (6.7 % against 5.0 %) is 15 of 224 texts against a limit of 11.**
+Live flags 8. On 224 texts the 95 % interval is about ±2.9 points, so this check is noisy. A
+seed or a few texts can decide it either way.
+
+### 17.2 Design
+
+The base is V2's recipe, unchanged:
+
+- base S at its pinned revision, four-class head, learning rate 5e-5
+- 2 epochs, batch 32, 512 tokens, balanced class weights
+- normaliser version 2
+- no contrastive term and no balanced batches
+
+Three things change.
+
+1. **More edited AI, made symmetrically.** Every existing train paper gets a second polish of its
+   AI abstract (class 3) and of its human abstract (class 1). The second polish uses a different
+   polisher and a different prompt. Polishing both keeps "an LLM polished this" in both classes,
+   so the model cannot learn polish = AI. That is what pushed polished humans to 6.7 % in the live
+   model.
+2. **Human texts V2 wrongly flags, mined and mirrored** (research report item 3). Pre-2022 peS2o
+   abstracts that V2 scores above its own 5 % point join training as class 0. Each one gets an AI
+   mirror from its title (class 2), a polish of that mirror (class 3) and a polish of the human
+   text (class 1). Mining without mirrors would teach "this register is human" and cost recall.
+3. **Checkpoint selection weighted towards false positives** (research report item 6). The
+   monitor loss counts human windows three times. It is read every quarter epoch, and the lowest
+   point is kept beside the last one. This costs almost nothing.
+
+**Left out:**
+
+| Item | Why |
+|---|---|
+| Contrastive term | Hurt RAID and recall last round (V3). |
+| Token masking | Not ablated anywhere. It may hide the surface cues that separate the polished classes. |
+| Generator head | No generator label on the live model's data. Not ablated. |
+| Partial-AUC loss | Unstable at a 1 % bound with batch 32. |
+| Learning-rate sweep | V2 is already at 5e-5. Higher rates risk more over-flagging of formal prose, which is the RAID failure. |
+| Length-binned thresholds | RAID's abstracts sit in one length band, so no gain on these checks. |
+| Last-layer retraining | Spends a held-out set, and no detection evidence. |
+
+**Claude-instant: this round does not fix it.** The one lever is weak: claude-haiku-5.5 does one
+third of the polishes, on the guess that an Anthropic polisher sits closer to Claude-instant's
+style. It is cheap (21 points per polish), but the guess is low-confidence. claude-sonnet-4.5 did
+not help last round, and it costs 392 points per polish. A direct fix would need Claude-instant or
+Claude 2 training text from outside DetectRL. Section 14.3 rules out DetectRL's own files. Poe no
+longer serves these models, and I know of no public academic set that has them. Finding one would
+be a separate, free search. Any download would need the user's approval.
+
+### 17.3 Data
+
+| Job | Papers | Calls | Classes made | Expected kept |
+|---|---|---|---|---|
+| Second polish of existing train papers (step 2's 1,000 and stage 1's 600) | 1,600 | 3,200 | 3 and 1 | about 1,340 pairs |
+| Mirrors of mined humans: AI abstract from the title, its polish, polish of the human text | up to 600 | up to 1,800 | 2, 3 and 1 (the human itself is 0) | about 600 / 500 / 500 |
+
+Kept means passing step 2's filters: similarity ≥ 0.4 for polishes, and the twin rule (a paper's
+polished AI is dropped when its polished human is). The kept rates are last round's: 84 % of pairs
+and 99 % of AI abstracts.
+
+**Polishers and prompts.**
+
+- Polishers are step 2's six models only. claude-haiku-5.5 does one third. The other two thirds
+  are shared by gpt-5.4-mini, gpt-4o-mini, gemma-4-26b, llama-3.3-70b and llama-4-maverick.
+- A second polish never uses the paper's generator or its first polisher.
+- Prompts are step 2's four polish prompts (DetectRL's and three rewordings). A paper gets a
+  different one from its first polish.
+- Mirror abstracts come from the same six models by paper position, with the polisher offset as
+  in step 2.
+- claude-sonnet-5.5, gpt-5.4 and claude-sonnet-4.5 are left out on cost.
+- grok-4.3 and deepseek-v4-flash stay held out for test set B.
+
+**Mining pool.**
+
+- **Which papers:** train-split peS2o papers dated up to 2021-12-31, under stage 1's abstract
+  filters (English, 80–350 words, no unseen fields).
+- **Field mix:** 60 % arXiv-like fields, because RAID's abstracts are arXiv.
+- **Size:** 11,000 papers. 10,000 are scored for mining. 1,000 are held back as a **fresh human
+  check**: never trained on, scored only to report false flags.
+- **Scoring:** V2 scores the pool on Modal. The scores are fused with V2's own calibration from
+  section 16.12.
+- **What is mined:** humans at or above V2's 5 % point, highest first, up to 600. If fewer reach
+  the point, fewer are mined. Lower-scoring texts are never added to fill the gap.
+
+### 17.4 Keeping evaluation texts out
+
+- **New papers are train-split only.** The split is a hash of the paper id, so calibration-split
+  and test-split papers can never be mined. Test set B is built from test-split papers.
+- **No paper is used twice.** Every id already in the corpus or among step 2's and stage 1's
+  candidates is excluded before drawing.
+- **Near-copies are dropped on Modal**, by section 16.9's overlap check, before any Poe call. The
+  check runs against:
+  - RAID (both halves) and MAGE;
+  - all 2,800 DetectRL sources and DetectRL's training files;
+  - our own calibration and test windows.
+
+  peS2o holds arXiv papers, so some hits are expected.
+- **Second polishes touch only papers that are already in training.**
+- **The choosing texts never steer the data.** RAID's flagged humans and the choosing texts are
+  not read to pick what to mine. Mining goes by V2's score on peS2o only.
+- **Final-test texts and test set B stay untouched until stage 2.**
+
+### 17.5 Candidates and how the choosing part's reuse is handled
+
+**Two training runs, the same data and recipe, seeds 14 and 15.** Each run gives two checkpoints,
+the last and the false-positive-selected one. That makes **two candidates**: *R-last* and
+*R-sel*.
+
+The choosing part (DetectRL's 1,000 choosing sources and RAID's choose half) has already picked
+among about 14 candidates over three rounds: step 2, the blends and the four-class round. Every
+new pick on it flatters the winner more. This round handles that in four ways:
+
+1. **Few candidates, named now.** Two candidates, no others, and no variant added after scoring.
+2. **Both seeds must pass.** A candidate is eligible only if seed 14 and seed 15 both meet every
+   check. A lucky seed cannot carry it. If both candidates qualify, the winner is the one with the
+   higher mean edited AI over the two seeds. The weights shipped are seed 14's.
+3. **The choosing texts are not used to build data** (section 17.4).
+4. **The final stage decides.** It reads DetectRL's 1,800 never-scored final sources and test set
+   B once, for the winner only. A choosing-part pass is treated as an upper estimate.
+
+### 17.6 Success rule, fixed now
+
+The rule is unchanged from section 16.4. Each check is read on each seed against the live model as
+deployed (2026.12.4, normaliser version 1, cached scores):
+
+1. polished human ≤ 5.0 % at the 1 % point;
+2. edited AI (mean of six kinds) ≥ live + 5, with the 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005; AI caught ≥ live − 3; humans ≤ 1 % at the 1 % point and ≤ 5 % at
+   the 5 % point, or live's rate if higher;
+5. polished AI ≥ live − 3.
+
+If no candidate is eligible, stop: 2026.12.4 stays.
+
+**Reported outside the rule:**
+
+- every generator;
+- each candidate against V2, free from cached scores;
+- false flags on the 1,000 fresh pool humans at the 1 % and 5 % points;
+- how many humans were mined, and their fields.
+
+**I do not propose dropping Claude-instant from check 5.** Excluding it after seeing it fail
+would be choosing the rule to fit the result. Weighting a 2023 model less is a product decision
+for the user. It would have to be made now, before any scoring, and hold from this round on.
+
+**Final stage, once, for the winner's seed 14 only.** DetectRL's 1,800 final sources and test set
+B, against live, under section 14.4's rules plus check 5. Only B's headline numbers are read.
+
+### 17.7 Cost and caps
+
+**Poe, choosing stage.** Points per call are last round's measured rates for these jobs:
+
+| Model | Polish | AI abstract |
+|---|---|---|
+| claude-haiku-5.5 | 21.4 | 134.2 |
+| gpt-5.4-mini | 38.5 | 35.5 |
+| llama-3.3-70b | 14.4 | 8.0 |
+| llama-4-maverick | 10.0 | 8.3 |
+| gemma-4-26b | 8.1 | 7.3 |
+| gpt-4o-mini | 6.5 | 5.3 |
+
+With this mix, a polish costs 17.5 points on average and a mirror abstract 33.1.
+
+| Job | Calls | Expected | Worst (+25 %) |
+|---|---|---|---|
+| Mirrors of up to 600 mined humans (600 abstracts, 1,200 polishes) | 1,800 | 40,800 | 51,000 |
+| Second polishes of 1,600 train papers | 3,200 | 55,900 | 69,900 |
+| **Total** | **5,000** | **96,700** | **120,900** |
+
+**No pilot is needed:** the rates are measured. The job reads the balance every 24 calls and stops
+itself at 115,000 points. Mirrors run first, so if the cap is reached it cuts second polishes, not
+the mined texts.
+
+**Modal, choosing stage.** The rates are last round's billed seconds: L4 at $0.000294 a second.
+Training cost is scaled by window count: about 31,000 windows against 26,214.
+
+| Job | Expected | Worst |
+|---|---|---|
+| Upload V2's weights; overlap check and windows for 11,000 pool papers (CPU) | $0.03 | $0.08 |
+| Score the pool with V2 (11,000 windows, L4) | $0.04 | $0.08 |
+| Version 2 windows for the new texts (CPU) | $0.01 | $0.03 |
+| Two training runs, about 1,540 s billed each, monitor read 8 times (L4) | $0.91 | $1.27 |
+| Score four checkpoints on the choosing and calibration windows (L4) | $0.26 | $0.45 |
+| **Total** | **$1.25** | **$1.91** |
+
+**Final stage** (only if a candidate is eligible; a separate approval):
+
+| Job | Poe expected | Poe cap | Modal expected | Modal worst |
+|---|---|---|---|---|
+| Test set B: 2,000 calls by grok-4.3 and deepseek-v4-flash | 85,000 | 150,000 | – | – |
+| B: back-translation and edits | – | – | $0.40 | $0.80 |
+| B: DIPPER on A100 (can be left out) | – | – | $2.50 | $5.00 |
+| Final scoring, once: the winner and live, on final A and B | – | – | $0.30 | $0.50 |
+
+**grok-4.3's and deepseek-v4-flash's prices are not measured.** We have never metered them per
+call. grok-4.3 used about 1,800 hidden reasoning tokens per text on 2026-12-04. So the B figures
+stay section 16.5's estimates. Stage 2 would start with a 40-call probe inside the cap. If the
+probe projects past 150,000, it stops and reports before generating the rest.
+
+**Proposed caps.**
+
+| Approval | Poe points | Modal |
+|---|---|---|
+| **Choosing stage** (this round) | **120,000** (self-stop at 115,000) | **$2.00** |
+| **Final stage**, only if a candidate is eligible | **150,000** | **$1.50** without DIPPER, **$4.00** with |
+
+The balance is 339,886 points. After both caps are spent in full, at least 69,886 stay.
+
+### 17.8 What the round can gain, and what it risks
+
+**If a candidate passes**, the shipped model would, on the choosing part:
+
+- flag about 1.5 % of polished human texts instead of 6.7 %;
+- catch about 20 more points of edited AI;
+- hold unedited AI and RAID.
+
+That is V2's profile with its two failures fixed. Edited-AI variety may add a few points on
+polished and back-translated AI from ChatGPT, PaLM and Llama-2.
+
+**My estimate of the chance that a candidate passes all five checks on both seeds: about one in
+four.**
+
+- **RAID humans:** mining targets this check directly, but it is noisy at 224 texts.
+- **Polished AI:** the risk is that it fails again, because of Claude-instant.
+
+If it fails, the round still gives:
+
+- a measured second seed of V2's recipe;
+- the effect of mining on fresh pre-2022 humans;
+- a larger, symmetric class-3 set for any later round.
+
+**Risks:**
+
+- **Mining may not move RAID.** Thresholds are re-fit on calibration humans. If mining lowers every
+  formal human text alike, the 5 % point drops with them and RAID's rate may stay.
+- **Polished humans may rise.** Second polishes double class 1, but the mined mirrors add more AI
+  than human polish.
+- **Claude-instant may fall further.** More "polish moves text toward human" examples could push
+  its polished texts lower, as in V0 and V3.
+- **The 5e-5 runs may be unstable.** V2 was not, but a new seed may be. The loss is checked for
+  NaN, and a run that diverges counts as failed.
+- **More selection pressure on the choosing part.** Two candidates and the both-seeds rule limit
+  it, but do not remove it.
+- **Test set B's price is unmeasured** until stage 2's probe.
+
+Scope is unchanged: English academic text. Heavy work runs on Modal. New weights go to SSD staging
+only, never to the live folders.
