@@ -45,9 +45,6 @@ class Step2(unittest.TestCase):
         assert S.pick({"A": live, "b": R["b"], "c": R["c"]}) is None
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def _r(pol, edited, ci_lo, raw, auroc=0.98, tpr=0.85, f1=0.004, f5=0.036):
     return {"polished@1": pol, "edited_ai@1": edited, "edited_gain_ci": [ci_lo, 0.2],
@@ -55,7 +52,7 @@ def _r(pol, edited, ci_lo, raw, auroc=0.98, tpr=0.85, f1=0.004, f5=0.036):
             "raid": {"auroc": auroc, "tpr1": tpr, "fpr1": f1, "fpr5": f5}}
 
 
-def test_blend_checks_need_every_rule():
+def _blend_checks_need_every_rule():
     from pipeline.step2 import blend_checks, blend_pick
 
     live = _r(0.067, 0.464, 0.0, 0.823)
@@ -71,3 +68,12 @@ def test_blend_checks_need_every_rule():
         R[n]["checks"] = blend_checks(R[n], live)
     assert blend_pick(R, ["PA25", "PA50"]) == "PA50"
     assert blend_pick({"A": R["A"]}, []) is None
+
+
+class BlendChecks(unittest.TestCase):
+    def test_blend_checks_need_every_rule(self):
+        _blend_checks_need_every_rule()
+
+
+if __name__ == "__main__":
+    unittest.main()
