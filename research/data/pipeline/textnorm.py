@@ -13,6 +13,11 @@ normalise(text)
      Genuine Greek/Cyrillic words with other letters (e.g. "αβγ", "Привет") are untouched.
   4. Every Unicode whitespace character becomes a plain space; runs collapse to one.
 
+Version 2 (docs section 16.2, for models whose calibration says normaliser_version 2):
+  5. repair_glue(normalise(text)): one space is inserted where two lowercase letters and
+     `.`, `!` or `?` run straight into a capital letter followed by a lowercase letter
+     ("cells.The" -> "cells. The"). Version 1 models are scored without it.
+
 windows(text)
   words = normalise(text).split(" ")  (i.e. str.split() on the normalised text)
   n <= 400            -> one window, all words
@@ -84,6 +89,14 @@ def normalise(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     text = fold_homoglyphs(text)
     return _WS.sub(" ", text).strip()
+
+
+_GLUE = re.compile(r"(?<=[a-z]{2}[.!?])(?=[A-Z][a-z])")
+
+
+def repair_glue(text: str) -> str:
+    """Step 5 of normaliser version 2: a space between sentences that were glued together."""
+    return _GLUE.sub(" ", text)
 
 
 @dataclass(frozen=True)
