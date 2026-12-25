@@ -32,6 +32,9 @@ from .textnorm import normalise, repair_glue, windows
 OUT = DATASETS / "humanise"
 SEED = 71
 N_STAGE0, N_PROBE = 120, 20
+# After the probe (docs 17.18): only the first 48 stage 0 papers are generated, to stay inside the
+# approved cap; the other 72 stay recorded (never used by test set B).
+N_RUN = 48
 APPROVED, CAP, CHECK_EVERY = 60_000, 57_000, 24      # self-stop 5 % under the approved cap
 
 # Our own prompts (docs 17.11). H1-H4 train (stage 1 only); H5 and H6 are held out: evaluation only.
@@ -107,9 +110,9 @@ def plan() -> pd.DataFrame:
     c.to_parquet(OUT / "papers.parquet", index=False)      # all recorded: B never draws them
     w, h = models_in_use()
     t = []
-    for r in c[c.role == "stage0"].itertuples():
+    for r in c[(c.role == "stage0") & (c.pos < N_RUN)].itertuples():
         writer, hum = w[r.pos % len(w)], h[(r.pos + r.pos // 4) % 4]
-        prompt = HELD_OUT_PROMPTS[r.pos // 16 % 2]
+        prompt = HELD_OUT_PROMPTS[r.pos // 8 % 2]
         t += [(r.id, "gen", writer, ""), (r.id, "hum_ai", hum, prompt),
               (r.id, "hum_human", hum, prompt)]
     t = pd.DataFrame(t, columns=["id", "kind", "model", "prompt"])
@@ -272,7 +275,7 @@ def texts() -> pd.DataFrame:
     from .academic2 import similarity
 
     p = pd.read_parquet(OUT / "papers.parquet")
-    p = p[p.role == "stage0"].set_index("id")
+    p = p[(p.role == "stage0") & (p.pos < N_RUN)].set_index("id")
     g = _log()
     g["text"] = g.text.map(step2.clean)
     gen = g[g.kind == "gen"].set_index("id")

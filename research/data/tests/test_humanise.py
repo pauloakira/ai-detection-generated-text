@@ -17,7 +17,7 @@ class Humanise(unittest.TestCase):
         self.assertIn("physics researcher", H.message("hum_ai", "x", "T", "A", "S", "H3", "physics")[0])
 
     def test_writer_and_humaniser_pairs_are_balanced(self):
-        w, h = H.models_in_use()
+        w, h = H.WRITERS, H.HUMANISERS          # as planned; the probe may drop some (17.18)
         pairs = {(w[p % 4], h[(p + p // 4) % 4]) for p in range(16)}
         self.assertEqual(len(pairs), 16)
         self.assertEqual(h[:2], ["claude-sonnet-5.6", "gpt-5.4"])

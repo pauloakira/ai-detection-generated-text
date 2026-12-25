@@ -2886,3 +2886,40 @@ interval of that gap (resampling papers, 2,000 times) lies above 0. Coded as `hu
 - the measured prices, with stages 1 and 2 re-costed from them.
 
 Nothing from the user's paper or their skill is used anywhere.
+
+### 17.18 Probe result, and stage 0 resized to fit the cap
+
+The probe (2026-12-25) cost **21,034 points**, against the 3,500 estimated. The balance before the
+probe was 340,186. Points per call, read from the balance after each model's 5 calls:
+
+| Model | Per call | Estimate | Calls ok | Outcome |
+|---|---|---|---|---|
+| claude-sonnet-5.6 | 263 | 222 | 4 of 5 (one safety-filter refusal) | kept |
+| qwen4-max | 146 | 59 | 5 | kept (2.5 times the estimate, under the limit of 3) |
+| mistral-5-flash | 18 | 8 | 5 | kept (stage 1 only) |
+| deepseek-v4.1-flash-1017 | 37 | 14 | 5 | prices test set B |
+| gemini-4-hydrogen | 867 | 86 | 4 of 5 (one moderation block) | **dropped**: about 10 times the estimate |
+| glm-5.3 | 2,699 | 68 | 1 of 5 (four cut off at the length limit) | **dropped** |
+| grok-4.7 | 2,562 | 78 | 5 | **dropped** from B as planned; it bills 1,100–5,300 tokens of output a call |
+
+The list-price formula held only for models that do not reason. Even with `reasoning_effort:
+minimal`, gemini-4-hydrogen, glm-5.3 and grok-4.7 bill hidden reasoning.
+
+**What the drops change, by the rule of section 17.17:**
+
+- **Writers:** gemini-4-hydrogen's papers go to gpt-5.4, claude-sonnet-5.6 and qwen4-max.
+- **Unseen humanisers:** both are dropped, so their places go to the seen ones. **Stage 0 can no
+  longer measure transfer to an unseen humaniser.** It still measures transfer to unseen prompts
+  (H5, H6). A cheap unseen humaniser would need its own probe. Stage 1's plan must say which one.
+
+**Resized before any text is generated.** At the measured prices, 120 papers would cost about
+69,000 points, but 35,966 are left under the self-stop at 57,000. So stage 0 uses the **first 48
+of the 120 recorded papers**:
+
+- 16 per writer;
+- 24 per humaniser;
+- H5 and H6 alternate in blocks of 8, so each prompt gets 24.
+
+The expected cost is about 27,600 points (worst about 34,500), under the self-stop. The other 72
+papers stay recorded and are never used by test set B. On 48 papers the gap's 95 % interval is
+about ±12–14 points. The go / stop rule is unchanged.
