@@ -2250,6 +2250,10 @@ best, so V2's near miss is an upper estimate.
 
 ## 17. Plan: one more four-class round on V2's recipe (not run, needs spend approval)
 
+> **Revised 2026-12-25.** The round is re-planned around humanised AI text in sections 17.9–17.16.
+> Where they differ, they replace sections 17.2–17.8. Sections 17.1–17.8 stay as written, for the
+> record.
+
 Written 2026-12-24. The user approved writing this plan, not spending: no Poe points and no Modal
 money until the user answers with figures. Nothing here has been generated, trained or scored.
 
@@ -2522,3 +2526,279 @@ If it fails, the round still gives:
 
 Scope is unchanged: English academic text. Heavy work runs on Modal. New weights go to SSD staging
 only, never to the live folders.
+
+### 17.9 Why the round changed: humanised AI text
+
+On 2026-12-24 the user tested the live app on a paper of their own. GPT Astra 6.3 wrote it, and an
+LLM then rewrote it with a "sound human, drop the AI patterns" skill. The app flagged 0 of 27
+passages. Scored again offline:
+
+- **Live model:** the raw score was positive on 2 of 27 windows, and both stayed below the 1 % point.
+- **V2:** positive on 8 of 27, and above 4 on 3.
+
+So V2 leans further towards AI, but it would still call most of the paper human.
+
+**What this paper is, and is not, used for.**
+
+- It is one anecdote that points at a gap. Like the thesis, it is read-only. Nothing from it goes
+  into datasets, the SSD corpora, git, Poe, Modal or any API.
+- It is not used to choose thresholds or to pick between candidates.
+- The user's skill text is not used either. The humanising prompts in section 17.11 are our own.
+- **The evidence has to come from our own generated texts.** Stage 0 first measures how big the
+  gap is on them.
+
+The round of sections 17.2–17.8 adds more polished text of the kinds we already have. It would not
+touch this gap.
+
+### 17.10 What Poe serves (model list read 2026-12-25, free, nothing generated)
+
+**GPT Astra 6.3 is not on Poe.** The list has 197 text models.
+
+- **OpenAI:** the newest is gpt-5.4 (with -mini, -nano and -pro).
+- **Newest per vendor:**
+  - claude-opus-5.6 and claude-sonnet-5.6
+  - gemini-4-hydrogen
+  - grok-4.7
+  - deepseek-v4.1-flash-1017 and deepseek-v4-pro-0813
+  - qwen4-max
+  - glm-5.3
+  - kimi-k3.1-pro
+  - mistral-5-flash
+  - minimax-m3
+
+Poe does not list release dates, so "newest" means the highest version listed. The user's own
+generator can only be tested through a provider that serves it, such as OpenAI's API or
+OpenRouter. That would need another key and a cap of its own. It is not proposed here.
+
+| Role | Models | Why |
+|---|---|---|
+| **Training writers** (new AI abstracts) | gpt-5.4, claude-sonnet-5.6, qwen4-max, mistral-5-flash | The newest OpenAI model Poe has (nearest to the user's), the newest Claude, and two cheap current ones |
+| **Training humanisers** | claude-sonnet-5.6, claude-haiku-5.5, gpt-5.4-mini, gpt-5.4, qwen4-max, mistral-5-flash, llama-3.3-70b | Claude models carry the most weight: the user's rewrite was done by a Claude-based tool |
+| **Held out from training, used in the humanised evaluation** | gemini-4-hydrogen, glm-5.3 | Measures transfer to unseen rewriters |
+| **Held out for test set B** | grok and deepseek, every version | No model of either family is in training |
+| **Left out** | claude-opus-5.6 and the -pro models on cost; kimi-k3.1-pro and mistral-large-4 for hidden reasoning (mistral-large-4 used all its tokens on 2026-12-04) | |
+
+**Test set B moves to grok-4.7 and deepseek-v4.1-flash-1017.** B has not been generated yet, so
+using the newest versions costs nothing. It keeps B "current models, never trained on", which is
+the reason B exists. Grok and deepseek stay fully out of training. They also stay out of the
+humanised choosing texts, so B's models are never seen when a candidate is picked.
+
+### 17.11 The new edit kind: humanised text
+
+An abstract is rewritten under instructions to sound like a human author and to drop the tells of
+AI writing. Six prompts are used, all our own. Four are for training. Two are held out and used
+**only in evaluation**, so the test measures transfer to unseen prompts, not recall of memorised
+ones.
+
+| Id | Use | Prompt (each ends "Output only the abstract.") |
+|---|---|---|
+| H1 | train | Rewrite this abstract so it reads as if a working researcher wrote it by hand. Vary sentence length, use plain verbs, and cut stock phrases and filler. Keep every claim, number and technical term. |
+| H2 | train | Edit this abstract to remove the signs of AI writing: generic openers, words like "crucial", "delve", "novel", "leverage" and "comprehensive", paired adjectives, tidy three-part lists and closing summary sentences. Change nothing else. |
+| H3 | train | You are a {field} researcher revising a co-author's draft abstract before submission. Make it sound like your own voice: direct, specific, a little uneven, no marketing tone. Keep the content and length. |
+| H4 | train | Make this abstract less polished and more natural. Allow one long sentence and one short one, prefer active voice, drop hedges that add nothing, and do not repeat the same sentence pattern. Keep the meaning. |
+| H5 | **held out** | First, silently note which phrases in this abstract sound machine-written. Then rewrite it so none of them remain and it reads like a scientist's own summary of their work. |
+| H6 | **held out** | Rewrite this abstract in the plain style of a careful human author: say what was done and found, in concrete words, with British spelling, no buzzwords and no summarising last line. Keep all facts. |
+
+The user's skill wording is not needed. These prompts cover the same kinds of edit: stock phrases,
+rhythm, plain verbs, lists and closing lines. A closer copy would only fit one tool, and the test
+is meant to measure transfer to prompts the model has not seen.
+
+**Classes.**
+
+- **Humanised AI goes in class 3 (edited AI).** The label says who wrote the content: an AI wrote
+  the abstract and an LLM edited it. That is the same reason paraphrased AI is in class 3. The
+  accusation, P(class 2) + P(class 3), then counts it as AI. Making it a fifth class would
+  need a new head and a new app contract, for no gain in the score.
+- **Humanised human goes in class 1 (machine-edited human),** the same rewrite applied to a human
+  abstract. Without it the model could learn "humanised = AI" from the rewrite style alone, and
+  would then flag authors who run their own draft through such a tool. That is the polished-human
+  harm again.
+- **The same similarity floor applies on both sides in training (≥ 0.4).** Section 14.3 already
+  excludes human text fully rewritten by an LLM. Holding AI text to the same floor keeps "how much
+  was rewritten" from being a clue. In evaluation every humanised AI text is kept and its
+  similarity reported, and humanised human texts are kept at ≥ 0.4.
+
+### 17.12 Stages
+
+**Stage 0: measure the gap (one approval, done first).**
+
+- **Papers:** 120 test-split peS2o papers, dated up to 2021, under stage 1's filters. They are
+  recorded so that test set B and the final humanised set can never draw them. The overlap check
+  against every benchmark runs on Modal first.
+- **Writers,** 30 papers each: gpt-5.4, claude-sonnet-5.6, gemini-4-hydrogen, qwen4-max.
+- **Rewrites:** each AI abstract and its human abstract are humanised with one held-out prompt (H5
+  or H6, alternating). Four humanisers share the work equally:
+  - claude-sonnet-5.6 and gpt-5.4, which are training humanisers (so this tests an unseen prompt);
+  - gemini-4-hydrogen and glm-5.3, which are never in training (an unseen prompt and an unseen
+    model).
+- **Price probe,** inside the cap: 5 calls each to measure points per call for every model not
+  yet measured. That is the new models above, grok-4.7 and deepseek-v4.1-flash-1017. Probe texts
+  are thrown away. A model that bills more than three times its estimate (hidden reasoning) is
+  dropped from the plan.
+- **Scoring:** the live model and V2 score the 120 unhumanised AI, 120 humanised AI and up to 120
+  humanised human texts, with their existing calibrations.
+
+**Stage 0 reports:**
+
+- live and V2 catch on humanised against unhumanised AI from the same papers (paired);
+- the same, split into seen and unseen humanisers;
+- humanised humans flagged.
+
+**Go / stop, fixed now.** Go to stage 1 only if the live model catches at least 15 points fewer
+humanised than unhumanised texts from the same papers (paired, with the 95 % interval above 0). If
+not, our own data does not reproduce the gap: stop and report. The user's paper is then an
+outlier, or our prompts miss what their tool does.
+
+The stage 0 texts then become the **humanised choosing set** for section 17.13's rule. They are
+disjoint from training by paper (test split), by prompt (H5 and H6) and, for half of them, by model.
+
+**Stage 1: training and choosing (a second approval, after stage 0).** This is V2's recipe with
+two seeds (14 and 15) and the false-positive-weighted checkpoint choice of section 17.2. The data
+added to V2's 26,214 windows:
+
+| Job | Papers | Calls | Classes |
+|---|---|---|---|
+| New AI abstracts by the training writers, on existing train papers | 200 | 200 | 2 |
+| Humanised pairs on existing train papers (H1–H4, training humanisers). The 200 papers above use their new abstract | 600 | 1,200 | 3 and 1 |
+| Mined humans with mirrors (section 17.3), reduced from 600 | up to 300 | up to 900 | 0, 2, 3 and 1 |
+
+The job runs in that order. A self-stop cuts mining first.
+
+**Kept from section 17:**
+
+- V2's recipe;
+- two seeds, both of which must pass;
+- the false-positive-weighted checkpoint (free);
+- mined humans with mirrors, at half size. It is the only part aimed at V2's RAID failure.
+
+**Dropped:** the 3,200 second polishes. The humanised pairs give the same symmetric class 1 and
+class 3 variety, of a kind we lack.
+
+**Stage 2: final, once (a third approval, only if a candidate is eligible).**
+
+- Test set B, by grok-4.7 and deepseek-v4.1-flash-1017. The share each writes is set from the
+  stage 0 probe, within the cap.
+- A **humanised final set:** 300 of B's AI abstracts and 300 of B's human originals, humanised
+  with H5 and H6 by gemini-4-hydrogen and glm-5.3.
+- DetectRL's 1,800 final sources.
+
+### 17.13 Success rule, fixed now
+
+The five checks of section 16.4 are unchanged (section 17.6). Two humanised checks are added. Both
+are read on the stage 0 choosing set, at the 1 % point:
+
+6. **Humanised AI ≥ live + 10 points,** paired on the same 120 texts, with the 95 % interval above
+   0.
+7. **Humanised human ≤ 5.0 % flagged.** This is the same limit as polished human. At n ≈ 110 it is
+   noisy (about ±4 points), so it guards against large harm only.
+
+A candidate is eligible only if **both seeds** pass all seven checks. Candidates are R-last and
+R-sel, and there are no others.
+
+**Reported outside the rule:**
+
+- every generator and humaniser;
+- seen against unseen humanisers;
+- humanised AI by similarity band;
+- the 1,000 fresh pool humans of section 17.3.
+
+**Final stage, for the winner's seed 14 only:**
+
+- section 14.4's rules;
+- check 5;
+- humanised AI on the final set ≥ live + 10;
+- humanised human ≤ 5.0 %.
+
+**Check 5 still fails on Claude-instant**, as section 17.1 showed. I still advise against dropping
+Claude-instant from it after seeing it fail. With the rule unchanged, a humanised-text gain may be
+found and still not ship. That decision belongs to the user, made before any stage 1 scoring.
+
+### 17.14 Cost and caps
+
+**Points per call.**
+
+- **Measured last round:** gpt-5.4 121 per abstract and 135 per edit; claude-haiku-5.5 21 per edit;
+  gpt-5.4-mini 38.5; llama-3.3-70b 14.4; claude-sonnet-5.5 207 per edit.
+- **Estimated from Poe's list prices, until the probe:**
+  - claude-sonnet-5.6: about 210–235, the same prices as sonnet-5.5;
+  - gemini-4-hydrogen: about 86;
+  - glm-5.3: about 68;
+  - qwen4-max: about 59;
+  - mistral-5-flash: about 8;
+  - deepseek-v4.1-flash: about 14;
+  - grok-4.7: about 78 with no reasoning, about 330 if it reasons like grok-4.3.
+
+  The list-price formula matches the measured non-Anthropic models within about 15 %. Anthropic
+  models bill about 1.8 times the formula. Reasoning models are unknown until probed.
+
+| Stage and job | Calls | Poe expected | Modal expected |
+|---|---|---|---|
+| **0.** Price probe, 7 unmeasured models | 35 | 3,500 | – |
+| 0. AI abstracts, four writers | 120 | 15,000 | – |
+| 0. Humanised AI and humanised human, four humanisers | 240 | 29,800 | – |
+| 0. Overlap check, windows, score live and V2 | – | – | $0.05 |
+| **Stage 0 total** | **395** | **48,300** | **$0.05** |
+| **1.** New abstracts by training writers | 200 | 18,200 | – |
+| 1. Humanised pairs (mean 51.6 per call) | 1,200 | 61,900 | – |
+| 1. Mined humans with mirrors | 900 | 20,400 | – |
+| 1. Pool overlap check and scoring, windows (CPU and L4) | – | – | $0.08 |
+| 1. Two training runs, about 28,600 windows, about 1,430 s billed each | – | – | $0.84 |
+| 1. Score four checkpoints | – | – | $0.27 |
+| **Stage 1 total** | **2,300** | **100,500** | **$1.19** |
+| **2.** Test set B, mostly deepseek, grok's share set by the probe | 2,000 | about 70,000 | – |
+| 2. Humanised final set | 600 | 46,000 | – |
+| 2. B back-translation and edits; final scoring | – | – | $0.70 |
+| 2. DIPPER on A100 (can be left out) | – | – | $2.50 |
+
+**Proposed caps.** Each Poe job reads the balance every 24 calls and stops itself 5 % under its
+cap.
+
+| Approval | Poe points | Modal |
+|---|---|---|
+| **Stage 0, measure the gap** (asked for now) | **60,000** | **$0.15** |
+| Stage 1, only if stage 0 says go | **110,000** | **$2.00** |
+| Stage 2, only if a candidate is eligible | **150,000** | **$1.50** without DIPPER, **$4.00** with |
+
+The balance is 339,886. All three caps together come to 320,000, which would leave about 19,900.
+That is thin. Stage 2's figure will be re-costed from the probe before anyone is asked to approve
+it, and it may need fewer B texts or more points. Stage 0 alone leaves at least 279,886.
+
+### 17.15 What this can gain, and what it cannot fix
+
+**Can gain.** Training on an attack is the one defence the literature finds reliable (research
+report, part A). Our own numbers agree:
+
+- V2 caught back-translated AI at 32.1 % against live's 11.6 %, once back-translation was in
+  training;
+- character and word attacks rose 24–40 points.
+
+If stage 0 shows a real gap, a model trained on humanised pairs should close part of it on the
+held-out prompts. I would expect 10–30 points of humanised AI at the 1 % point, with polished and
+humanised humans still at about 1–2 %. The unseen-humaniser half says how far that carries to
+rewriters we did not train on.
+
+**Cannot fix:**
+
+- **GPT Astra 6.3** is not on Poe, so the model that wrote the user's paper is in neither training
+  nor tests.
+- **Fully rewritten text.** A rewrite that changes most of the wording removes most of what any
+  detector reads. Past a point, humanised AI text and human text are the same text. Some
+  humanised AI will always pass at a 1 % false-flag point, and the similarity bands will show
+  where.
+- **New tools will move.** New humanisers, prompts and models keep appearing. The held-out prompts
+  measure transfer; they do not guarantee it.
+- **Claude-instant** (section 17.1), and with it check 5.
+- **The user's paper.** It is not evidence and is not used. Whether this round flags it is not a
+  measure of success.
+
+### 17.16 Risks
+
+- **Stage 0 may not reproduce the gap.** Then stage 1 is not proposed. That spends about 48,000
+  points to learn it, which is the point of measuring first.
+- **Small choosing set.** 120 papers give intervals of about ±9 points on humanised AI. Check 6
+  asks for +10 with the interval above 0, which is a real but modest bar.
+- **Polished and humanised humans could rise** if the class 1 side does not balance the rewrite
+  style. Checks 1 and 7 guard this.
+- **Unmeasured prices.** claude-sonnet-5.6 may cost more than sonnet-5.5, and grok-4.7 may bill
+  reasoning. The probe runs first, and a costly model is dropped, not paid for.
+- **Budget.** The three caps use most of the balance (section 17.14).
