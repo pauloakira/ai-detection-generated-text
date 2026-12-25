@@ -76,7 +76,8 @@ def sentences(text: str) -> list[str]:
 
 # ------------------------------------------------------------------------------ sources
 def candidates(out=None, n_train: int = N_TRAIN, n_cal: int = N_CAL, seed: int = SEED,
-               exclude: frozenset = frozenset()) -> None:
+               exclude: frozenset = frozenset(), splits: dict | None = None) -> None:
+    """splits: papers wanted per split, e.g. {"test": 160}; default train and calib."""
     from .extract import _local
     from .lang import is_english
 
@@ -106,10 +107,11 @@ def candidates(out=None, n_train: int = N_TRAIN, n_cal: int = N_CAL, seed: int =
     letters = d.abstract.map(lambda t: sum(c.isalpha() for c in t) / max(len(t), 1))
     d = d[n.between(80, 350) & d.title.str.len().between(20, 300) & (letters >= 0.75)
           & d.abstract.str.contains(r"[.!?)]$") & (d.abstract.map(sentences).map(len) >= 3)
-          & d.split.isin(["train", "calib"]) & ~("pes2o:" + d.field).isin(UNSEEN_FIELDS)]
+          & d.split.isin(list(splits or ("train", "calib")))
+          & ~("pes2o:" + d.field).isin(UNSEEN_FIELDS)]
     d = d.sample(frac=1.0, random_state=seed)
     parts = []
-    for split, k in (("train", n_train), ("calib", n_cal)):
+    for split, k in (splits or {"train": n_train, "calib": n_cal}).items():
         k = int(k * RESERVE)
         g, ka = d[d.split == split], int(round(k * ARXIV_SHARE))
         a = g.field.isin(ARXIV_LIKE)

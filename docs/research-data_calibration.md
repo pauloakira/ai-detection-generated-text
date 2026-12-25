@@ -2802,3 +2802,87 @@ rewriters we did not train on.
 - **Unmeasured prices.** claude-sonnet-5.6 may cost more than sonnet-5.5, and grok-4.7 may bill
   reasoning. The probe runs first, and a costly model is dropped, not paid for.
 - **Budget.** The three caps use most of the balance (section 17.14).
+
+### 17.17 Stage 0, fixed before any paid call or scoring
+
+The user approved stage 0 on 2026-12-25: up to 60,000 Poe points and $0.15 on Modal. Stages 1 and 2
+are not approved. Code: `pipeline/humanise.py`.
+
+**Papers.** 140 dated test-split peS2o papers (up to 2021), drawn with stage 1's filters and the
+same 40 % arXiv-like share:
+
+- **120 for stage 0;**
+- **20 for the price probe.** Probe texts are thrown away.
+
+Step 2's and the four-class round's candidates are excluded. The overlap check runs on Modal first.
+Every drawn id is recorded in `humanise/papers.parquet`, so test set B can never use one.
+
+**Calls, per paper.**
+
+| Call | Model | Prompt |
+|---|---|---|
+| AI abstract from the title | writer = WRITERS[pos mod 4]: gpt-5.4, claude-sonnet-5.6, gemini-4-hydrogen, qwen4-max | step 2's three generation prompts |
+| Humanise that AI abstract | humaniser = HUMANISERS[(pos + pos div 4) mod 4]: claude-sonnet-5.6, gpt-5.4 (seen in stage 1 training), gemini-4-hydrogen, glm-5.3 (unseen) | H5 for papers 0–15, 32–47, …; H6 for the other blocks of 16 |
+| Humanise the human abstract | the same humaniser, prompt and temperature | the same |
+
+Every writer and humaniser pair appears once in each block of 16 papers.
+
+**Model settings.**
+
+- `reasoning_effort: minimal` is sent first. It is dropped only if the model refuses the
+  parameter.
+- `max_tokens` is 3,500.
+- The temperature is 0.7 or 1.0, by a hash of the paper id.
+
+**Probe first.** Each unmeasured model gets 5 calls:
+
+- claude-sonnet-5.6, gemini-4-hydrogen, qwen4-max and mistral-5-flash: 3 abstracts and 2
+  humanisings each;
+- glm-5.3: 5 humanisings;
+- grok-4.7 and deepseek-v4.1-flash-1017: 5 abstracts each, only to price stage 2.
+
+**A model is dropped if it bills more than 3 times its estimate (section 17.14) or fails 3 of its 5
+calls.** A dropped writer's papers go to the other writers. A dropped humaniser's place goes to the
+other humaniser of its group: seen to seen, unseen to unseen. The plan is rebuilt after the probe,
+before the main run.
+
+**Spend.** The balance is read before the probe, after every chunk of 24 calls and after each
+probe model. The job stops itself at 57,000 points spent, 5 % under the approved 60,000.
+
+**Texts kept for evaluation.**
+
+- Every humanised AI text with at least 40 words and no refusal. Its similarity to the source is
+  reported.
+- Humanised human texts at similarity ≥ 0.4 (section 17.11).
+- The original human abstracts.
+
+**Scoring on Modal.** Three jobs, each with its hard ceiling:
+
+1. The overlap check: CPU, timeout 3 minutes, ceiling $0.016.
+2. Tokens for the new windows (`prepare-fix`): CPU, 3 minutes, $0.016.
+3. One L4 container that scores the live model and V2: timeout 3 minutes, start-up limit 2
+   minutes, ceiling $0.088.
+
+The ceilings add up to $0.12, under the $0.15 cap. Before scoring, V2's weights are copied from SSD
+staging to the Modal volume. The volume is deleted afterwards.
+
+| Model | Windows | Thresholds |
+|---|---|---|
+| Live model (A) | version 1 | its own, as deployed |
+| V2 | version 2 | its own calibration, with the polished-human limit |
+| A on version 2 windows (information only) | version 2 | A's |
+
+A text's score is the mean over its windows. Flagged means at or above the model's own 1 % point.
+
+**Go / stop (section 17.12, unchanged).** Go only if, on papers that have both texts, the live
+model catches at least 15 points fewer humanised than unhumanised AI abstracts, and the 95 %
+interval of that gap (resampling papers, 2,000 times) lies above 0. Coded as `humanise.go`.
+
+**Reported:**
+
+- the gap for A and V2, by writer, by humaniser (seen and unseen), by prompt and by similarity band;
+- how much each humaniser changed the text;
+- humanised and original humans flagged at the 1 % and 5 % points;
+- the measured prices, with stages 1 and 2 re-costed from them.
+
+Nothing from the user's paper or their skill is used anywhere.
