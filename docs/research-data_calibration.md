@@ -2923,3 +2923,144 @@ of the 120 recorded papers**:
 The expected cost is about 27,600 points (worst about 34,500), under the self-stop. The other 72
 papers stay recorded and are never used by test set B. On 48 papers the gap's 95 % interval is
 about ±12–14 points. The go / stop rule is unchanged.
+
+### 17.19 Stage 0 result: the gap is real on our own texts (GO)
+
+Full tables: `research/data/reports/humanise_stage0.md`. 48 test-split papers, held-out prompts H5
+and H6, seen humanisers only (section 17.18). Flagged means at each model's own 1 % point.
+
+**Go / stop: GO.** On the same 48 papers the live model catches:
+
+- 62.5 % of the unhumanised AI abstracts;
+- 33.3 % after humanising.
+
+That is a gap of **29.2 points (95 % interval 12.5 to 45.8)**. The rule asks for at least 15 with
+the interval above 0.
+
+| | Live: unhumanised | Live: humanised | Live gap | V2: unhumanised | V2: humanised | V2 gap |
+|---|---|---|---|---|---|---|
+| All (48) | 62.5 | 33.3 | 29.2 (12.5 to 45.8) | 79.2 | 62.5 | 16.7 (6.2 to 29.2) |
+| Writer gpt-5.4 (16) | 100.0 | 43.8 | 56.2 | 100.0 | 87.5 | 12.5 |
+| Writer claude-sonnet-5.6 (16) | 50.0 | 31.2 | 18.8 | 87.5 | 68.8 | 18.8 |
+| Writer qwen4-max (16) | 37.5 | 25.0 | 12.5 | 50.0 | 31.2 | 18.8 |
+| Humaniser claude-sonnet-5.6 (24) | 62.5 | 25.0 | 37.5 | 83.3 | 62.5 | 20.8 |
+| Humaniser gpt-5.4 (24) | 62.5 | 41.7 | 20.8 | 75.0 | 62.5 | 12.5 |
+| Prompt H5 (24) | 62.5 | 50.0 | 12.5 | 75.0 | 66.7 | 8.3 |
+| Prompt H6 (24) | 62.5 | 16.7 | 45.8 | 83.3 | 58.3 | 25.0 |
+
+**What it shows:**
+
+- **Humanising costs the live model about 29 points.** Claude's rewrites cost it more (37.5) than
+  gpt-5.4's (20.8). H6 (plain style, British spelling, no summarising last line) is far stronger
+  than H5.
+- **The newest writers are a gap on their own.** Before any humanising, the live model catches only
+  50 % of claude-sonnet-5.6's abstracts and 37.5 % of qwen4-max's.
+- **V2 already holds up better.** It catches 62.5 % of humanised text against live's 33.3 %,
+  without ever having trained on humanised text. That is the effect of the four-class training
+  data. V2 would pass check 6 (≥ live + 10) on this set, but it still fails checks 4 and 5
+  (section 17.1).
+- **The intervals are wide.** With 16–24 papers per group, the by-writer and by-prompt intervals
+  span ±20–40 points. Only the overall numbers are firm.
+
+**How much the humanisers changed the text** (similarity to the source; 1 = unchanged):
+
+| Humaniser | Humanised AI: median | Below 0.4 | Humanised human: median | Below 0.4 (left out) |
+|---|---|---|---|---|
+| claude-sonnet-5.6 | 0.48 | 3 of 24 | 0.44 | 4 of 24 |
+| gpt-5.4 | 0.60 | 9 of 24 | 0.43 | 10 of 24 |
+
+These are heavy rewrites, much heavier than a polish. The live model's gap is largest at
+similarity 0.4–0.8 (30–37 points). Texts below 0.4 are caught more often, on small counts.
+
+**Humanised humans are not falsely flagged.**
+
+| | Live | V2 |
+|---|---|---|
+| Humanised human, 1 % point (n 34) | 0.0 % | 0.0 % |
+| Humanised human, 5 % point | 8.8 % | 2.9 % |
+| The same papers' original abstracts, 1 % point (n 48) | 2.1 % | 0.0 % |
+
+**Spend.**
+
+- **Poe: 49,988 points** of the 60,000 approved. The probe cost 21,034 and the run 28,954.
+  - Balance: 340,186 before, **290,198** after.
+  - 144 calls, 0 failures.
+- **Modal: about $0.03** of the $0.15 approved:
+  - overlap check: $0.006;
+  - tokens: $0.004;
+  - scoring the live model and V2: $0.018.
+
+  These are estimated from billed seconds. The Modal volume is deleted and nothing is left running.
+
+**Measured prices, points per call:**
+
+| Model | Abstract | Humanise |
+|---|---|---|
+| claude-sonnet-5.6 | 390 | 249 |
+| qwen4-max | 161 | – |
+| gpt-5.4 | 119 | 131 |
+| deepseek-v4.1-flash-1017 | 37 | – |
+| mistral-5-flash | 18 (probe) | 18 (probe) |
+
+claude-haiku-5.5, gpt-5.4-mini and llama-3.3-70b keep last round's measured rates.
+
+### 17.20 Stages 1 and 2, re-costed from measured prices (not approved)
+
+**Stage 1 changes:**
+
+- **The choosing set is completed to 120 papers.** The 72 papers already recorded are generated
+  the same way. Half are humanised by a cheap **unseen** humaniser, so the unseen measurement lost
+  in section 17.18 comes back. Its candidates are gemini-3.5-flash-lite, glm-5.3-flash and
+  gpt-5.4-nano. The cheapest that passes a 5-call probe is used.
+- **claude-sonnet-5.6 is dropped as a training writer** (390 points per abstract).
+- **Humanised pairs drop from 600 to 500 papers.**
+- **Mining stays last,** so the self-stop cuts it first.
+
+| Stage 1 job | Calls | Expected points |
+|---|---|---|
+| Probe 3 cheap unseen humaniser candidates | 15 | 1,000 |
+| Complete the choosing set: 72 papers, 3 writers, half seen and half unseen humanisers | 216 | 31,600 |
+| New AI abstracts: gpt-5.4 35 %, qwen4-max 35 %, mistral-5-flash 30 % (mean 104) | 200 | 20,700 |
+| Humanised pairs, H1–H4, 500 papers (mean 53 per call) | 1,000 | 53,300 |
+| Mined humans with mirrors, up to 300 | 900 | 20,400 |
+| **Total** | **2,331** | **127,000** |
+
+The humanised-pair mean of 53 points a call comes from this mix:
+
+| Humaniser | Share |
+|---|---|
+| claude-haiku-5.5 | 35 % |
+| gpt-5.4-mini | 25 % |
+| qwen4-max | 10 % |
+| mistral-5-flash | 10 % |
+| claude-sonnet-5.6 | 5 % |
+| gpt-5.4 | 5 % |
+| llama-3.3-70b | 5 % |
+
+Modal for stage 1 is unchanged: expected $1.19.
+
+**Stage 2:**
+
+| Stage 2 job | Calls | Expected points |
+|---|---|---|
+| Test set B, by deepseek-v4.1-flash-1017 alone (37 per call) | 2,000 | 74,800 |
+| Humanised final set, 300 + 300, held-out prompts, seen and unseen humanisers | 600 | 60,000 |
+| **Total** | **2,600** | **134,800** |
+
+grok-4.7 is out (2,562 points per call), so **B now has one held-out vendor, not two**. A second
+cheap held-out vendor would need a probe, so it stays an open question for stage 2.
+
+| Approval | Poe points | Modal |
+|---|---|---|
+| Stage 1 | **135,000** (expected 127,000; self-stop 128,250) | **$2.00** (expected $1.19) |
+| Stage 2, only if a candidate passes | **150,000** (expected 134,800) | **$1.50** without DIPPER, **$4.00** with |
+
+**The budget is thin.** The balance is 290,198, and both caps together come to 285,000. Spending
+the expected amounts would leave about 28,000.
+
+**A cheaper stage 1:** skip completing the choosing set (−31,600, so cap 100,000). Check 6 would
+then rest on the 48 stage 0 papers, with intervals of ±13–16 points. I recommend the full version:
+check 6 is the point of this round, and 48 papers is thin for it.
+
+The rule of section 17.13 stands. With check 5 unchanged, Claude-instant may still block a
+candidate (section 17.1).

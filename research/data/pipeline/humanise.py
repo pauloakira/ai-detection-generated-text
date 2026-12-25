@@ -375,7 +375,7 @@ def report(out: str) -> None:
     groups["unseen humanisers"] = list(meta.index[~meta.model.isin(SEEN)])
     for p in sorted(meta.prompt.unique()):
         groups[f"prompt {p}"] = list(meta.index[meta.prompt == p])
-    for lo_, hi_, lab in ((0, .4, "similarity < 0.4"), (.4, .6, "0.4-0.6"), (.6, .8, "0.6-0.8"),
+    for lo_, hi_, lab in ((0, .4, "< 0.4"), (.4, .6, "0.4-0.6"), (.6, .8, "0.6-0.8"),
                           (.8, 1.01, "≥ 0.8")):
         groups[f"similarity {lab}"] = list(meta.index[(meta.sim >= lo_) & (meta.sim < hi_)])
     for m in R:
@@ -414,7 +414,7 @@ def report(out: str) -> None:
                  f"{pc(rv['unhumanised'])} | {pc(rv['humanised'])} | {pc(rv['gap'])} "
                  f"({pc(rv['gap_lo'])} to {pc(rv['gap_hi'])}) | {pc(rx['humanised'])} |")
     L += ["", "## How much the humanisers changed the text", "",
-          "Similarity to the source (pipeline.academic2.similarity; 1 = unchanged). Words: median.", "",
+          "Similarity to the source (pipeline.academic2.similarity; 1 = unchanged).", "",
           "| humaniser | humanised AI: median similarity | below 0.4 | humanised human: median "
           "similarity | human rewrites dropped below 0.4 |", "|---|---|---|---|---|"]
     allh = texts_all()
