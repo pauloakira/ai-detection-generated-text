@@ -3064,3 +3064,140 @@ check 6 is the point of this round, and 48 papers is thin for it.
 
 The rule of section 17.13 stands. With check 5 unchanged, Claude-instant may still block a
 candidate (section 17.1).
+
+### 17.21 Stage 1, fixed before any paid call or scoring
+
+The user approved stage 1 on 2026-12-26: "Merge, approve stage 1 at 135,000 points and $2.00".
+Stage 2 is not approved. Code: `pipeline/humanise1.py`; the checkpoint choice is in
+`pipeline/finetune.py`.
+
+**Claude-instant stays in check 5.** The user was asked whether to take it out and did not answer.
+So the rule of sections 17.6 and 17.13 stands unchanged. Any change has to arrive before the first
+candidate is scored; once scoring starts, the rule is frozen for this round. The report gives check
+5 both ways, with and without Claude-instant, outside the rule.
+
+**Two corrections to section 17.20, made before any call:**
+
+- **The humaniser shares added up to 95 %**, which gives 475 papers, not 500. The missing 5 % goes
+  to claude-haiku-5.5, which makes it 40 % (200 papers). It is the cheap Claude model, and Claude
+  models carry the most weight in this round (section 17.10).
+- **Too few dated arXiv-like train papers** exist for a 60 % share of the mining pool. Other fields
+  fill the gap: the pool is 12,649 papers before the overlap check, 42 % arXiv-like.
+
+**Poe jobs, in this order.** The balance is read after every one-model chunk of 24 calls, and the
+job stops itself at 128,250 points (5 % under 135,000). Expected cost: about 127,000.
+
+1. **Probe** of three cheap unseen-humaniser candidates: gemini-3.5-flash-lite, glm-5.3-flash and
+   gpt-5.4-nano. Each gets 5 calls of H5 on stage 0's probe papers, and the texts are thrown away.
+   A model passes with at least 4 of 5 calls ok and at most 60 points a call. **The cheapest that
+   passes is the unseen humaniser.** If none passes, the seen humanisers take its place and there
+   is again no unseen measurement.
+2. **The choosing set is completed** with stage 0's other 72 papers (test split, positions 48–119).
+   The rules are stage 0's:
+   - **writers:** gpt-5.4, claude-sonnet-5.6 and qwen4-max, by position;
+   - **prompts:** H5 and H6, in blocks of 8;
+   - **humanisers:** by position, half claude-sonnet-5.6 or gpt-5.4 (seen) and half the unseen
+     humaniser.
+3. **200 new AI abstracts** on existing train papers from step 2 and the four-class round:
+   gpt-5.4 70, qwen4-max 70, mistral-5-flash 60.
+4. **Humanised pairs on 500 train papers** (the first 200 use their new abstract, the rest their
+   existing one). A paper's AI and human abstracts get the same humaniser, prompt (H1–H4, by a hash
+   of the paper) and temperature. Humanisers:
+
+   | claude-haiku-5.5 | gpt-5.4-mini | qwen4-max | mistral-5-flash | claude-sonnet-5.6 | gpt-5.4 | llama-3.3-70b |
+   |---|---|---|---|---|---|---|
+   | 200 | 125 | 50 | 50 | 25 | 25 | 25 |
+
+5. **Mirrors of the mined humans**, last, so the self-stop cuts them first. Each mined human gets
+   an AI abstract from its title (class 2), a polish of that (class 3) and a polish of the human
+   text (class 1). The models and prompts are step 2's, as in section 17.3.
+
+**Mining** (section 17.3, at half size).
+
+- **Pool:** the pool's papers that pass the overlap check of section 17.4, on Modal. The last
+  1,000 are the **fresh human check**: never trained on, only scored. The rest are mined.
+- **Scoring:** V2 scores the mining papers on Modal (version 2 windows). The scores are fused with
+  V2's own calibration, and the threshold has the polished-calibration limit.
+- **What is mined:** humans at or above V2's 5 % point, highest first, up to 300. Fewer are mined if
+  fewer reach the point.
+
+**Training data (`fc4h`).** This is V2's training set (`fc4`, 26,214 windows) plus the new texts,
+as version 2 windows:
+
+| Text | Class |
+|---|---|
+| Mined humans | 0 |
+| Humanised human abstracts | 1 |
+| Polished mined humans | 1 |
+| New AI abstracts | 2 |
+| Mirror AI abstracts | 2 |
+| Humanised AI abstracts | 3 |
+| Polished mirrors | 3 |
+
+Training keeps an edit only at similarity ≥ 0.4, and only with its twin (the same paper's edit on
+the other side). The monitor set is V2's.
+
+**Two runs.** Both use V2's recipe: learning rate 5e-5, four classes, 2 epochs, batch 32. Seeds are
+14 and 15. V2 itself was seed 14, so H14 differs from V2 only by the new data.
+
+**The false-positive-weighted checkpoint (section 17.2).** The monitor is read every quarter epoch,
+8 times per run. Its loss is the cross-entropy of AI-or-not on the accusation score, with every
+human window counted 3 times. The checkpoint with the lowest loss is kept as R-sel, beside the last
+one, R-last. If the lowest is the last read, R-sel and R-last are the same weights.
+
+**Candidates, named now; no others are added after scoring.**
+
+| | Seed 14 | Seed 15 |
+|---|---|---|
+| R-last | H14 | H15 |
+| R-sel | H14sel | H15sel |
+
+**The rule (sections 17.6 and 17.13, unchanged).** All seven checks are read on each seed:
+
+1. polished human ≤ 5.0 % at the 1 % point;
+2. edited AI (mean of six kinds) ≥ live + 5, with the 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005; AI caught ≥ live − 3; humans ≤ 1 % at the 1 % point and ≤ 5 % at
+   the 5 % point, or live's rate if higher;
+5. polished AI ≥ live − 3, **with Claude-instant**;
+6. humanised AI ≥ live + 10, paired by paper, with the 95 % interval above 0;
+7. humanised human ≤ 5.0 % at the 1 % point.
+
+Checks 6 and 7 are read on the humanised choosing set: 120 test-split papers, stage 0's 48 and the
+72 above. They use stage 0's filters: every humanised AI text is kept, and humanised human text
+only at similarity ≥ 0.4.
+
+- **Live** is 2026.12.4 as deployed: version 1 windows and its own thresholds.
+- **Candidates** use version 2 windows and their own calibration, with the polished-calibration
+  limit.
+
+A candidate is eligible only if **both seeds pass all seven checks**. If both are eligible, the
+winner has the higher mean edited AI over the two seeds. Its seed 14 weights are the ones that
+would ship, after stage 2. If none is eligible, 2026.12.4 stays.
+
+**Reported outside the rule:**
+
+- check 5 without Claude-instant;
+- humanised AI by writer, humaniser, seen against unseen, prompt and similarity band;
+- humanised human by humaniser;
+- the 1,000 fresh pool humans at the 1 % and 5 % points;
+- how many humans were mined, and their fields;
+- every generator, V2, and Av2.
+
+**Modal, $2.00 at most.** Each job checks its hard ceiling (timeout plus start-up, at the billed
+rate) against what is left of the cap before it starts. Spend is logged in
+`humanise1/modal_spend.jsonl`.
+
+| Job | Expected |
+|---|---|
+| Overlap check of the pool (CPU) | $0.01 |
+| Tokens and V2 scores for the pool (CPU and L4) | $0.03 |
+| Two training runs (about 29,500 windows, about 1,300 s billed each) | $0.80 |
+| Tokens for the choosing parts, twice (CPU) | $0.02 |
+| Four candidates scored on the choosing parts; live, V2, Av2 and the candidates on the humanised set and the fresh humans (L4) | $0.30 |
+| **Total** | **$1.16** |
+
+**Before scoring,** the lead session is told that generation and training are done, so the user
+gets one last chance on the Claude-instant question. Weights go only to SSD staging, never to the
+live folders. Only the seed 14 candidates (H14 and H14sel) are fetched. Final-test texts and test
+set B stay untouched.

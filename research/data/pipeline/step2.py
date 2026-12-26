@@ -76,7 +76,8 @@ def sentences(text: str) -> list[str]:
 
 # ------------------------------------------------------------------------------ sources
 def candidates(out=None, n_train: int = N_TRAIN, n_cal: int = N_CAL, seed: int = SEED,
-               exclude: frozenset = frozenset(), splits: dict | None = None) -> None:
+               exclude: frozenset = frozenset(), splits: dict | None = None,
+               arxiv_share: float = ARXIV_SHARE, fill: bool = False) -> None:
     """splits: papers wanted per split, e.g. {"test": 160}; default train and calib."""
     from .extract import _local
     from .lang import is_english
@@ -113,11 +114,19 @@ def candidates(out=None, n_train: int = N_TRAIN, n_cal: int = N_CAL, seed: int =
     parts = []
     for split, k in (splits or {"train": n_train, "calib": n_cal}).items():
         k = int(k * RESERVE)
-        g, ka = d[d.split == split], int(round(k * ARXIV_SHARE))
+        g, ka = d[d.split == split], int(round(k * arxiv_share))
         a = g.field.isin(ARXIV_LIKE)
+        got = []
         for s, m in ((g[a], ka), (g[~a], k - ka)):
             s = s.head(6 * m)                 # language check on a few, not on all
-            parts.append(s[s.title.map(is_english) & s.abstract.map(is_english)].head(m))
+            got.append(s[s.title.map(is_english) & s.abstract.map(is_english)].head(m))
+        short = k - sum(map(len, got))
+        if fill and short > 0:                # too few arXiv-like papers: other fields fill in
+            s = g[~a & ~g.id.isin(set(pd.concat(got).id))].head(6 * short)
+            if len(s):
+                got.append(s[s.title.map(is_english).astype(bool)
+                             & s.abstract.map(is_english).astype(bool)].head(short))
+        parts += got
     c = pd.concat(parts).sample(frac=1.0, random_state=seed).reset_index(drop=True)
     out.mkdir(parents=True, exist_ok=True)
     c.to_parquet(out / "candidates.parquet", index=False)
