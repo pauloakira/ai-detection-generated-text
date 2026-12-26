@@ -60,6 +60,29 @@ uncalibrated) with the reason in `GET /models/status`. Other settings:
 `DEVICE` (auto/cpu/mps), `INFERENCE_BATCH` (default 8), `LOAD_MODELS=0`, `CALIBRATION_VERSION`,
 `MAX_UPLOAD_MB` (default 50) — see `backend/app/infrastructure/settings.py`.
 
+**Four-class models and normaliser version 2.** A calibration may name a k-class ModernBERT head
+with `detectors.modernbert.num_labels` and `ai_classes` (e.g. 4 and `[2, 3]`); the score is then
+the logit of P(those classes). Without them the model must be binary and label 1 is AI, as before;
+a k-class model never runs under a calibration fitted on a binary one. `window.normaliser_version: 2`
+adds glue repair (`repair_glue` in `research/data/pipeline/textnorm.py`) before windowing; absent
+means version 1.
+
+**Testing a staging candidate** (nothing is written to `MODELS_DIR`'s `models/` or `calibration/`):
+
+```bash
+cd backend
+MODELS_DIR="/Volumes/External SSD/_ai_data" \
+CALIBRATION_FILE="/Volumes/External SSD/_ai_data/datasets/staging_calibration/<version>/calibration.json" \
+ENCODER_MODEL_DIR="/Volumes/External SSD/_ai_data/datasets/staging_models/humanise1-20261226/models/H15" \
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8756
+```
+
+`CALIBRATION_FILE` loads exactly that file instead of the newest under `calibration/`.
+`ENCODER_MODEL_DIR` loads that ModernBERT folder instead of the one the calibration names; the
+calibration's `model_sha256`, if any, must still match its `model.safetensors`. Either may be used
+alone; unset, behaviour is unchanged. Without a calibration fitted for the candidate the report
+reads **uncalibrated** (plumbing check only).
+
 **Long documents.** `POST /documents/analyze` (multipart: `file`, `mode=full|quick`) accepts
 PDF, DOCX, TXT and Markdown and streams per-passage results and a final report as
 server-sent events. The UI's *Document* tab drives it.
