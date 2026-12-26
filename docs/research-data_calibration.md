@@ -3557,3 +3557,107 @@ than "seed 14":
 
 If the mean fails, the worst-seed limit fails, or no seed passes on its own, the round stops,
 2026.12.4 stays, and stage 2 does not run.
+
+### 17.24 Three-seed round, fixed before any training or scoring
+
+**Approval.** The user's words, relayed by the lead and checked in the lead's transcript: "Merge
+PR #17, approved, $2.00 on Modal". The optional stronger dose was not mentioned, so it is not
+approved: **zero Poe points this round.**
+
+**Code.** `pipeline/humanise2.py`, tests in `tests/test_humanise2.py`.
+
+**Runs.** H16, H17 and H18 are trained on `fc4h` with seeds 16, 17 and 18, using `humanise1.RECIPE`
+unchanged. That includes the quarter-epoch monitor reads (`select_every` 0.25), so the training
+is step for step what produced H14 and H15. Only the last checkpoint is a candidate. The `sel`
+copies are neither fetched nor read.
+
+**The rule** is section 17.23.2 as approved, coded in `humanise2`:
+
+- `all_checks` on the mean of the three seeds;
+- `worst_checks` on each seed;
+- `ship_pick` and `decide` for the shipped model.
+
+The mean's intervals come from a bootstrap that resamples papers (checks 2 and 6), with the
+three seeds' flags averaged per text.
+
+#### Correction to section 17.23.3: the widened RAID set
+
+Section 17.23.3 was wrong on three counts. I wrote it before reading how check 4 is computed and
+before running the exclusions.
+
+1. **Check 4's human rates read clean texts only.** In `robust.measures`, a RAID human counts
+   only if its attack is "none". Stage 1's 224 were all clean, not "roughly 112 clean ones". The
+   choose half already holds 1,576 attacked human texts, which check 4 never read.
+2. **The cached file adds almost no new sources.** After section 17.23.3's own exclusions, the
+   set is 2,214 rows from 225 sources, not 2,904 rows from 264. The exclusions removed:
+   - 39 sources whose clean text is on the pretraining-overlap list (`pipeline.exclude`); their
+     attacked texts are near copies of it, so the whole source goes;
+   - 9 rows that leak into our training or calibration data under either leak index (2026.12.3
+     and 2026.12.5).
+
+   Duplicate texts were also merged.
+3. **The clean texts are exactly stage 1's 224.** What the set adds is 1,990 attacked copies of
+   those same sources. There are no new independent humans.
+
+Attack mix of the 2,214 rows:
+
+| Attack | Rows |
+|---|---|
+| none (clean) | 224 |
+| synonym | 225 |
+| paraphrase | 225 |
+| whitespace | 224 |
+| upper_lower | 224 |
+| insert_paragraphs | 224 |
+| homoglyph | 224 |
+| article_deletion | 224 |
+| alternative_spelling | 180 |
+| perplexity_misspelling | 136 |
+| number | 104 |
+
+The counts and the exclusions are in `datasets/humanise2/raid_wide.json` on the SSD.
+
+So the widening does not do what 17.23.3 said it would. It does not add independent humans.
+Instead it changes what check 4 measures: false flags on humans become false flags on human text
+plus character, word and paraphrase attacks. The live model's rate on the same set is still the
+reference.
+
+**As committed, the rule follows the approved text:** check 4's human rates read all 2,214 rows.
+Both versions are computed for every model either way: the 224 clean texts, and the widened
+clean-only rate (which is the same 224 texts).
+
+**Open, for the user, before any scoring:**
+
+- **(i) Keep the widened set** as approved, or
+- **(ii) Return check 4's human rates to stage 1's 224 clean texts** and report the widened set
+  outside the rule.
+
+I recommend **(ii)**:
+
+- the widening was approved for more independent humans, and it gives none;
+- homoglyph and whitespace attacks are not how academic text reaches the app.
+
+Training does not depend on this choice, so it starts now. Scoring waits for the answer.
+
+#### Modal jobs and ceilings
+
+The cap is $2.00. Each job starts only if the measured spend so far plus its ceiling stays under
+$2.00.
+
+| Job | Settings | Ceiling |
+|---|---|---|
+| Train H16–H18 in parallel | `RB_TIMEOUT_MIN=27`, `RB_STARTUP_S=180` | $1.59 |
+| `prepare-fourclass` tokens | CPU | $0.11 |
+| Score H16–H18 on cal, calp, dev and choose | `RB_TIMEOUT_MIN=15` | $0.32 |
+| `prepare-fix` on `humanise2/fix.parquet` | CPU | $0.11 |
+| Score H16–H18 on h1v2, fv2 and rwv2 | `RB_TIMEOUT_MIN=6` | $0.16 |
+| Score A, V2, H14 and H15 on rwv1 and rwv2 | `RB_TIMEOUT_MIN=6`; weights uploaded from SSD staging, no compute | $0.16 |
+
+**Weights check before the volume is deleted** (section 17.23.5, step 5):
+
+- H16–H18 are fetched to `datasets/staging_models/humanise2-<date>/models/`;
+- each passes `python -m pipeline.humanise2 verify`: 24 windows on the Mac in fp32 against the
+  saved Modal scores, median ≤ 0.01 and maximum ≤ 0.05;
+- the SHA-256 of each file is recorded.
+
+`aidetect-robust` is deleted only after all three pass.
