@@ -15,6 +15,9 @@ spaces (domain/windowing.py), which equals the reference output.
      Greek/Cyrillic words with other letters are left alone.
   4. Whitespace: every other whitespace character becomes a space and runs collapse
      to one; line breaks are kept (at most two in a row).
+  5. Version 2 only (calibration `window.normaliser_version` 2): `repair_glue`, one
+     space where two lowercase letters and `.`, `!` or `?` run straight into a capital
+     and a lowercase letter ("cells.The" -> "cells. The"). Same regex as textnorm.py.
 
 `normalize_with_map` also returns, for every output character, the offset of the
 input character it came from (plus a final sentinel), so spans found in the
@@ -67,11 +70,41 @@ def _is_dropped(ch: str) -> bool:
     return unicodedata.category(ch) == "Cc" and not ch.isspace()
 
 
-def normalize(text: str) -> str:
-    return normalize_with_map(text)[0]
+# Copied verbatim from research/data/pipeline/textnorm.py (_GLUE).
+_GLUE = re.compile(r"(?<=[a-z]{2}[.!?])(?=[A-Z][a-z])")
 
 
-def normalize_with_map(text: str) -> tuple[str, list[int]]:
+def normalize(text: str, version: int = 1) -> str:
+    return normalize_with_map(text, version)[0]
+
+
+def normalize_with_map(text: str, version: int = 1) -> tuple[str, list[int]]:
+    if version not in (1, 2):
+        raise ValueError(f"unknown normaliser version {version}")
+    out, mp = _normalize_v1(text)
+    return _repair_glue(out, mp) if version == 2 else (out, mp)
+
+
+def _repair_glue(s: str, mp: list[int]) -> tuple[str, list[int]]:
+    """Insert the version-2 spaces; each maps to the source of the character after it."""
+    cuts = [m.start() for m in _GLUE.finditer(s)]
+    if not cuts:
+        return s, mp
+    out: list[str] = []
+    new_mp: list[int] = []
+    prev = 0
+    for c in cuts:
+        out.append(s[prev:c])
+        new_mp.extend(mp[prev:c])
+        out.append(" ")
+        new_mp.append(mp[c])
+        prev = c
+    out.append(s[prev:])
+    new_mp.extend(mp[prev:])  # includes the final sentinel
+    return "".join(out), new_mp
+
+
+def _normalize_v1(text: str) -> tuple[str, list[int]]:
     chars: list[str] = []
     srcs: list[int] = []
 
