@@ -272,7 +272,8 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
           base_revision: str | None = None, micro_batch: int = 0, warmup: float = 0.06,
           anchor: float = 0.0, llrd: float = 1.0, freeze_layers: int = 0,
           avg_from: float = 1.0, noise_p: float = 0.0, seed: int = SEED, num_labels: int = 2,
-          balanced: bool = False, supcon: float = 0.0) -> dict:
+          balanced: bool = False, supcon: float = 0.0, select_every: float = 0.0,
+          select_human_weight: float = 3.0) -> dict:
     import torch
     from sklearn.metrics import roc_auc_score
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
@@ -314,7 +315,7 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
                 return_tensors="pt")
         return {k: v.to(dev) for k, v in b.items() if k in ("input_ids", "attention_mask")}
 
-    def evaluate() -> dict:
+    def evaluate(select: bool = False) -> dict:
         model.eval()
         logits = []
         with torch.no_grad(), torch.autocast(dev, dtype=amp, enabled=amp is not None):
@@ -324,8 +325,13 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
         model.train()
         s = np.concatenate(logits)
         pooled.clear()
-        return {"monitor_auroc": float(roc_auc_score(mon.label.values >= k // 2, s)),
-                "monitor_n": int(len(mon))}
+        y = mon.label.values >= k // 2
+        out = {"monitor_auroc": float(roc_auc_score(y, s)), "monitor_n": int(len(mon))}
+        if select:      # docs 17.2: AI-or-not loss, each human window counted select_human_weight times
+            w = np.where(y, 1.0, select_human_weight)
+            nll = np.where(y, np.logaddexp(0, -s), np.logaddexp(0, s))
+            out["select_loss"] = float((w * nll).sum() / w.sum())
+        return out
 
     log = {"device": dev, "amp": str(amp), "n_ft": int(len(ft)), "batch": batch, "lr": lr,
            "steps_total": total, "steps_per_epoch": steps_per_epoch, "crop_p": CROP_P,
@@ -333,7 +339,19 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
            "micro_batch": micro, "warmup": warmup, "anchor": anchor, "llrd": llrd,
            "freeze_layers": freeze_layers, "avg_from": avg_from, "noise_p": noise_p, "seed": seed,
            "num_labels": k, "class_share": share.round(4).tolist(), "balanced": balanced,
-           "supcon": supcon, "history": []}
+           "supcon": supcon, "select_every": select_every,
+           "select_human_weight": select_human_weight, "history": []}
+    sel_every = max(1, int(round(select_every * steps_per_epoch))) if select_every else 0
+    best = {"loss": math.inf, "step": None, "state": None}
+
+    def maybe_select() -> None:
+        r = evaluate(select=True)
+        log["history"].append({"step": step, "select": True, **r})
+        print(f"[finetune] select {log['history'][-1]}", flush=True)
+        if r["select_loss"] < best["loss"]:
+            best.update(loss=r["select_loss"], step=step,
+                        state={k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
+
     if not max_steps:
         log["history"].append({"step": 0, **evaluate()})
         print(f"[finetune] step 0 {log['history'][-1]}", flush=True)
@@ -390,7 +408,9 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
                 run_loss = 0.0
                 print(f"[finetune] {json.dumps(rec)}", flush=True)
                 log["history"].append(rec)
-            if not max_steps and step % steps_per_epoch == 0:
+            if sel_every and (step % sel_every == 0 or step == total):
+                maybe_select()
+            elif not max_steps and step % steps_per_epoch == 0:
                 log["history"].append({"step": step, **evaluate()})
                 print(f"[finetune] epoch end {log['history'][-1]}", flush=True)
     log["train_seconds"] = round(time.time() - t0, 1)
@@ -415,6 +435,11 @@ def train(data: Path, out: Path, epochs: float = 2.0, batch: int = 32, lr: float
             log["avg"] = {"n": n_avg, "distance": distance(), **evaluate()}
             model.save_pretrained(out / "avg", safe_serialization=True)
             tok.save_pretrained(out / "avg")
+        if best["state"] is not None:     # the false-positive-weighted choice (docs 17.2)
+            model.load_state_dict(best["state"])
+            log["selected"] = {"step": best["step"], "select_loss": best["loss"]}
+            model.save_pretrained(out / "sel", safe_serialization=True)
+            tok.save_pretrained(out / "sel")
     out.mkdir(parents=True, exist_ok=True)
     (out / "train_log.json").write_text(json.dumps(log, indent=2))
     print(f"[finetune] done {json.dumps({k: v for k, v in log.items() if k != 'history'})}",

@@ -3064,3 +3064,496 @@ check 6 is the point of this round, and 48 papers is thin for it.
 
 The rule of section 17.13 stands. With check 5 unchanged, Claude-instant may still block a
 candidate (section 17.1).
+
+### 17.21 Stage 1, fixed before any paid call or scoring
+
+The user approved stage 1 on 2026-12-26: "Merge, approve stage 1 at 135,000 points and $2.00".
+Stage 2 is not approved. Code: `pipeline/humanise1.py`; the checkpoint choice is in
+`pipeline/finetune.py`.
+
+**Claude-instant stays in check 5.** The user was asked whether to take it out and did not answer.
+So the rule of sections 17.6 and 17.13 stands unchanged. Any change has to arrive before the first
+candidate is scored; once scoring starts, the rule is frozen for this round. The report gives check
+5 both ways, with and without Claude-instant, outside the rule.
+
+**Two corrections to section 17.20, made before any call:**
+
+- **The humaniser shares added up to 95 %**, which gives 475 papers, not 500. The missing 5 % goes
+  to claude-haiku-5.5, which makes it 40 % (200 papers). It is the cheap Claude model, and Claude
+  models carry the most weight in this round (section 17.10).
+- **Too few dated arXiv-like train papers** exist for a 60 % share of the mining pool. Other fields
+  fill the gap: the pool is 12,649 papers before the overlap check, 42 % arXiv-like.
+
+**Poe jobs, in this order.** The balance is read after every one-model chunk of 24 calls, and the
+job stops itself at 128,250 points (5 % under 135,000). Expected cost: about 127,000.
+
+1. **Probe** of three cheap unseen-humaniser candidates: gemini-3.5-flash-lite, glm-5.3-flash and
+   gpt-5.4-nano. Each gets 5 calls of H5 on stage 0's probe papers, and the texts are thrown away.
+   A model passes with at least 4 of 5 calls ok and at most 60 points a call. **The cheapest that
+   passes is the unseen humaniser.** If none passes, the seen humanisers take its place and there
+   is again no unseen measurement.
+2. **The choosing set is completed** with stage 0's other 72 papers (test split, positions 48–119).
+   The rules are stage 0's:
+   - **writers:** gpt-5.4, claude-sonnet-5.6 and qwen4-max, by position;
+   - **prompts:** H5 and H6, in blocks of 8;
+   - **humanisers:** by position, half claude-sonnet-5.6 or gpt-5.4 (seen) and half the unseen
+     humaniser.
+3. **200 new AI abstracts** on existing train papers from step 2 and the four-class round:
+   gpt-5.4 70, qwen4-max 70, mistral-5-flash 60.
+4. **Humanised pairs on 500 train papers** (the first 200 use their new abstract, the rest their
+   existing one). A paper's AI and human abstracts get the same humaniser, prompt (H1–H4, by a hash
+   of the paper) and temperature. Humanisers:
+
+   | claude-haiku-5.5 | gpt-5.4-mini | qwen4-max | mistral-5-flash | claude-sonnet-5.6 | gpt-5.4 | llama-3.3-70b |
+   |---|---|---|---|---|---|---|
+   | 200 | 125 | 50 | 50 | 25 | 25 | 25 |
+
+5. **Mirrors of the mined humans**, last, so the self-stop cuts them first. Each mined human gets
+   an AI abstract from its title (class 2), a polish of that (class 3) and a polish of the human
+   text (class 1). The models and prompts are step 2's, as in section 17.3.
+
+**Mining** (section 17.3, at half size).
+
+- **Pool:** the pool's papers that pass the overlap check of section 17.4, on Modal. The last
+  1,000 are the **fresh human check**: never trained on, only scored. The rest are mined.
+- **Scoring:** V2 scores the mining papers on Modal (version 2 windows). The scores are fused with
+  V2's own calibration, and the threshold has the polished-calibration limit.
+- **What is mined:** humans at or above V2's 5 % point, highest first, up to 300. Fewer are mined if
+  fewer reach the point.
+
+**Training data (`fc4h`).** This is V2's training set (`fc4`, 26,214 windows) plus the new texts,
+as version 2 windows:
+
+| Text | Class |
+|---|---|
+| Mined humans | 0 |
+| Humanised human abstracts | 1 |
+| Polished mined humans | 1 |
+| New AI abstracts | 2 |
+| Mirror AI abstracts | 2 |
+| Humanised AI abstracts | 3 |
+| Polished mirrors | 3 |
+
+Training keeps an edit only at similarity ≥ 0.4, and only with its twin (the same paper's edit on
+the other side). The monitor set is V2's.
+
+**Two runs.** Both use V2's recipe: learning rate 5e-5, four classes, 2 epochs, batch 32. Seeds are
+14 and 15. V2 itself was seed 14, so H14 differs from V2 only by the new data.
+
+**The false-positive-weighted checkpoint (section 17.2).** The monitor is read every quarter epoch,
+8 times per run. Its loss is the cross-entropy of AI-or-not on the accusation score, with every
+human window counted 3 times. The checkpoint with the lowest loss is kept as R-sel, beside the last
+one, R-last. If the lowest is the last read, R-sel and R-last are the same weights.
+
+**Candidates, named now; no others are added after scoring.**
+
+| | Seed 14 | Seed 15 |
+|---|---|---|
+| R-last | H14 | H15 |
+| R-sel | H14sel | H15sel |
+
+**The rule (sections 17.6 and 17.13, unchanged).** All seven checks are read on each seed:
+
+1. polished human ≤ 5.0 % at the 1 % point;
+2. edited AI (mean of six kinds) ≥ live + 5, with the 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005; AI caught ≥ live − 3; humans ≤ 1 % at the 1 % point and ≤ 5 % at
+   the 5 % point, or live's rate if higher;
+5. polished AI ≥ live − 3, **with Claude-instant**;
+6. humanised AI ≥ live + 10, paired by paper, with the 95 % interval above 0;
+7. humanised human ≤ 5.0 % at the 1 % point.
+
+Checks 6 and 7 are read on the humanised choosing set: 120 test-split papers, stage 0's 48 and the
+72 above. They use stage 0's filters: every humanised AI text is kept, and humanised human text
+only at similarity ≥ 0.4.
+
+- **Live** is 2026.12.4 as deployed: version 1 windows and its own thresholds.
+- **Candidates** use version 2 windows and their own calibration, with the polished-calibration
+  limit.
+
+A candidate is eligible only if **both seeds pass all seven checks**. If both are eligible, the
+winner has the higher mean edited AI over the two seeds. Its seed 14 weights are the ones that
+would ship, after stage 2. If none is eligible, 2026.12.4 stays.
+
+**Reported outside the rule:**
+
+- check 5 without Claude-instant;
+- humanised AI by writer, humaniser, seen against unseen, prompt and similarity band;
+- humanised human by humaniser;
+- the 1,000 fresh pool humans at the 1 % and 5 % points;
+- how many humans were mined, and their fields;
+- every generator, V2, and Av2.
+
+**Modal, $2.00 at most.** Each job checks its hard ceiling (timeout plus start-up, at the billed
+rate) against what is left of the cap before it starts. Spend is logged in
+`humanise1/modal_spend.jsonl`.
+
+| Job | Expected |
+|---|---|
+| Overlap check of the pool (CPU) | $0.01 |
+| Tokens and V2 scores for the pool (CPU and L4) | $0.03 |
+| Two training runs (about 29,500 windows, about 1,300 s billed each) | $0.80 |
+| Tokens for the choosing parts, twice (CPU) | $0.02 |
+| Four candidates scored on the choosing parts; live, V2, Av2 and the candidates on the humanised set and the fresh humans (L4) | $0.30 |
+| **Total** | **$1.16** |
+
+**Before scoring,** the lead session is told that generation and training are done, so the user
+gets one last chance on the Claude-instant question. Weights go only to SSD staging, never to the
+live folders. Only the seed 14 candidates (H14 and H14sel) are fetched. Final-test texts and test
+set B stay untouched.
+
+### 17.22 Stage 1 result: no candidate eligible, 2026.12.4 stays
+
+Full tables: `research/data/reports/humanise_stage1.md`. The rule was scored as committed in
+section 17.21, with Claude-instant inside check 5. The user did not answer the Claude-instant
+question before scoring started.
+
+**Result.**
+
+- **H15 (seed 15) passes all seven checks.**
+- **H14 (seed 14) fails two:**
+  - RAID humans at the 5 % point: 5.4 % (12 of 224 texts) against a limit of 5.0 %;
+  - polished AI: 65.3 against a floor of 69.9.
+
+The rule needs both seeds, so **no candidate is eligible** and 2026.12.4 stays. Stage 2 is not
+proposed.
+
+**Claude-instant does not decide it.** Without Claude-instant, H14's polished AI is 80.1 against a
+floor of 81.0 (live 84.0 − 3), so it still fails. H14 also fails the RAID check either way.
+
+**R-sel was the same as R-last.** In both runs the lowest weighted monitor loss came at the last
+read, so the "two candidates" were one set of weights per seed. In effect the round tested one
+candidate, not two.
+
+| | Live | H14 | H15 | V2 |
+|---|---|---|---|---|
+| Polished human, 1 % point (≤ 5.0) | 6.7 | 1.8 | 2.3 | 1.5 |
+| Edited AI, mean of six kinds (≥ live + 5) | 46.4 | 62.1 | 68.9 | 67.0 |
+| Unedited AI (≥ live − 3) | 82.3 | 82.7 | 82.5 | 81.1 |
+| Polished AI (≥ live − 3) | 72.9 | **65.3** | 71.1 | 67.8 |
+| Polished AI without Claude-instant (outside the rule) | 84.0 | 80.1 | 86.0 | 84.7 |
+| RAID AUROC | 0.9847 | 0.9841 | 0.9835 | 0.9852 |
+| RAID AI caught | 85.0 | 87.4 | 87.2 | 85.6 |
+| RAID humans, 1 % point | 0.4 | 0.4 | 0.9 | 0.4 |
+| RAID humans, 5 % point (≤ 5.0) | 3.6 | **5.4** | 4.9 | 6.7 |
+| **Humanised AI** (n 120; ≥ live + 10, interval above 0) | 38.3 | 71.7 | 77.5 | 63.3 |
+| Gain on live, 95 % interval | – | +23.3 to +43.3 | +29.2 to +49.2 | +14.2 to +35.8 |
+| Humanised human, 1 % point (n 76; ≤ 5.0) | 3.9 | 1.3 | 0.0 | 1.3 |
+| Fresh pool humans, 1 % / 5 % point (n 1,000) | 0.3 / 2.0 | 0.3 / 0.9 | 0.3 / 0.8 | 0.4 / 1.0 |
+
+**What improved.**
+
+- **Humanised AI roughly doubles.** It goes from 38.3 % on live to 72–78 %, on prompts the model
+  never trained on. The gain holds on gpt-5.4-nano, the humaniser never in training: 58.3 % on live
+  against 77.8 % on both seeds. It also holds for H6, the strongest prompt: 19.6 % against 68–70 %.
+- **Humanised AI is 8–14 points above V2,** so the humanised training data adds to what the
+  four-class data already gave.
+- **No harm to humans** on our own texts: humanised human is 0–1.3 % (live 3.9 %), and fresh pre-2022
+  humans 0.3 % at the 1 % point.
+- **Back-translated AI:** 23.7 / 35.0 against live's 11.6.
+- **Polished human:** 1.8 / 2.3 against 6.7.
+
+**What got worse, or did not move.**
+
+- **Polished AI on seed 14:** 65.3, 7.6 points under live. Seed 15 is 1.8 points under. Without
+  Claude-instant, seed 14 is still 3.9 points under live.
+- **RAID humans at the 5 % point** rise from 3.6 % to 4.9–5.4 % (11–12 of 224, against live's 8).
+  The 108 mined humans did not bring it down: V2 itself is at 6.7 %.
+- **The seeds differ a lot:** 5.8 points on polished AI and 6.8 on edited AI between two runs of
+  the same data. A check decided by one or two texts out of 224 sits inside that spread.
+- **Humanised text from qwen4-max's abstracts stays the hardest:** 57.5–60 % caught (live 30.0),
+  against 90–92.5 % for gpt-5.4's.
+
+**What the smaller data means.**
+
+- **Mining:** 108 humans were mined, not up to 300, because only 108 of 10,000 reached V2's 5 %
+  point. Mining was the only part aimed at RAID's humans, and it was a third of the plan.
+- **Humanised pairs:** 341 were kept, not 500. 159 were dropped by the 0.4 similarity floor and the
+  twin rule.
+- **Training data:** 1,284 windows were added to V2's 26,214, about 5 %.
+
+So this round tests a light dose. The large humanised-AI gain came from 682 humanised texts (341
+pairs). The checks that failed (polished AI and RAID humans) are not ones the new data targeted
+directly.
+
+**Spend.**
+
+- **Poe: 124,876 points** of the 135,000 approved. That is 2,664 for the probe and 122,212 for
+  1,738 calls. 17 calls failed: safety refusals, texts cut off at length, and one stream error.
+  - The balance went from 290,498 before to **165,622** after.
+  - The start was 300 above section 17.19's after-figure of 290,198, so the balance rose by 300
+    between the two rounds.
+- **Modal: about $1.05** of the $2.00 approved, estimated from billed seconds:
+  - two training runs: $0.80;
+  - scoring: $0.17;
+  - pool and tokens: $0.09.
+
+  The volume is deleted, and no app is left running.
+
+**Measured prices this round, points per call:**
+
+| Model | Humanise | Abstract | Polish |
+|---|---|---|---|
+| claude-sonnet-5.6 | 251–294 | 395 | – |
+| qwen4-max | 180 | 155–166 | – |
+| gpt-5.4 | 146–150 | 116–129 | – |
+| gpt-5.4-mini | 38.4 | 32.7 | 31.7 |
+| claude-haiku-5.5 | 30.7 | 150 | 17.4 |
+| mistral-5-flash | 25.4 | 19.4 | – |
+| gpt-5.4-nano | 14.0 | – | – |
+| llama-3.3-70b | 14.1 | 7.0 | 12.1 |
+
+**Weights.** H14 and H15 are on SSD staging, in
+`datasets/staging_models/humanise1-20261226/models/`, with their training logs. Section 17.21
+named only seed 14 for fetching. H15 was kept as well, so the passing seed is not lost; nothing is
+in the live folders.
+
+One H15 file needed fixing. H15 was fetched twice. In the second fetch, the main H15 weights file
+did not match the scores in this report. On 24 windows (12 humanised, 12 fresh human), scored on
+the Mac in fp32, its logits differed from the saved scores by a median of 0.057 and up to 0.753.
+The copy from the first fetch, saved as `H15/sel`, matched with a median of 0.002 and a maximum
+of 0.018. H14 matched with a median of 0.004 and a maximum of 0.010. Both of those are bf16
+rounding. The first-fetch copy is now H15's only weights file, so the staged H15 is the model that
+was scored. The mismatched file was deleted. The Modal volume had already been deleted, so the
+cause can't be checked. The scores and checks in this section are unaffected: they were computed on
+Modal before either fetch.
+
+**Open, for the user.**
+
+The rule as fixed says 2026.12.4 stays. Three ways forward that would each need a decision and an
+approval:
+
+- **A third seed** is not in the rule. Adding one now, after seeing the result, would be choosing
+  the rule to fit the result.
+- **A new round** with the RAID and polished-AI checks targeted more directly.
+- **Shipping H15 alone** would go against the rule's both-seeds condition. It would have to be the
+  user's explicit decision, before any final-test text is read.
+
+Final-test texts and test set B are untouched.
+
+### 17.23 Plan: three fresh seeds of the stage 1 recipe (not run, needs spend approval)
+
+Stage 1 split on seeds. H15 passed all seven checks, and H14 failed two. The seeds trained on
+the same data with the same recipe, yet they differ by 5.8 points on polished AI (65.3 against
+71.1) on the same 805 texts. That gap comes from the model, not from sampling: at n 805 a rate
+near 68 % has a standard error of about 1.6 points. This round asks one question: **is the
+stage 1 recipe good on average, or did seed 15 get lucky?** Nothing in it is paid until the user
+approves the figures in section 17.23.6.
+
+#### 17.23.1 What runs
+
+- **Data unchanged.** The data is `fc4h` exactly as in stage 1 (27,498 windows): the same mined
+  humans, humanised pairs and recipe (`humanise1.RECIPE`).
+- **Three new seeds, named now:** 16, 17 and 18. The models are **H16, H17 and H18**.
+- **One candidate per seed: the last checkpoint.** R-sel picked the last step on both stage 1
+  seeds, so it added nothing, and it is dropped. With fewer candidates, less is picked on the
+  choosing set.
+- **No new Poe text.** The choosing set stays stage 1's: DetectRL's choosing sources, RAID's choose
+  half, and the 120 + 76 humanised texts. The one exception is the wider RAID human set in
+  section 17.23.3, which costs no Poe points.
+
+#### 17.23.2 The rule, fixed before any training or scoring
+
+**Recommendation: option (a), three fresh seeds only, with H14 and H15 left out of the verdict.**
+
+- **Why not all five seeds (option b).** H14's and H15's results are known: H15's pass pulls the
+  mean up and H14's fail pulls it down. A rule that counts them is a rule written after seeing
+  them, so it cannot be shown to be unfitted. Three fresh seeds give a test whose outcome is
+  unknown when the rule is fixed. The cost is the same either way, since both options train
+  three new runs.
+- **H14 and H15 are reported outside the rule.** The report gives their rows, the five-seed mean
+  and the five-seed spread.
+
+The rule has three parts. All three must hold, or nothing ships.
+
+**1. The mean of H16, H17 and H18 passes the seven checks** of sections 17.6 and 17.13, unchanged:
+
+1. polished human ≤ 5.0 % at the 1 % point;
+2. edited AI ≥ live + 5, with the 95 % interval above 0;
+3. unedited AI ≥ live − 3;
+4. RAID: AUROC ≥ live − 0.005; AI caught ≥ live − 3; humans ≤ 1 % at the 1 % point and ≤ 5 % at
+   the 5 % point, or live's rate if higher;
+5. polished AI ≥ live − 3, with Claude-instant inside;
+6. humanised AI ≥ live + 10, paired, with the 95 % interval above 0;
+7. humanised human ≤ 5.0 % at the 1 % point.
+
+How the mean is read:
+
+- **Rates and AUROC:** each check's number is the plain mean of the three seeds' numbers.
+- **Intervals in checks 2 and 6:** the interval is on the mean gain, from a bootstrap over texts.
+  All seeds score the same texts, so each resample draws texts once and averages the three seeds'
+  results on them.
+- **Claude-instant stays inside check 5,** as it was in stage 1. Changing it now, after seeing
+  stage 1, would be fitting the rule. Check 5 without Claude-instant is reported outside the rule.
+
+**2. Worst-seed limit: no single seed is far off.** Each of H16, H17 and H18 must meet every
+check with a margin added. Without this, a pass on the mean could hide one bad model.
+
+| Check | Strict rule | Worst-seed limit |
+|---|---|---|
+| 1 polished human | ≤ 5.0 % | ≤ 7.0 % |
+| 2 edited AI | ≥ live + 5 | ≥ live + 3 |
+| 3 unedited AI | ≥ live − 3 | ≥ live − 5 |
+| 4 RAID AUROC | ≥ live − 0.005 | ≥ live − 0.008 |
+| 4 RAID AI caught | ≥ live − 3 | ≥ live − 5 |
+| 4 RAID humans at the 1 % point | ≤ 1 % or live | ≤ 2 % or live + 1 |
+| 4 RAID humans at the 5 % point | ≤ 5 % or live | ≤ 7 % or live + 2 |
+| 5 polished AI | ≥ live − 3 | ≥ live − 6 |
+| 6 humanised AI | ≥ live + 10 | ≥ live + 5 |
+| 7 humanised human | ≤ 5.0 % | ≤ 7.0 % |
+
+The worst-seed limit has no interval conditions.
+
+**3. The shipped model passes all seven strict checks on its own.** The app runs one model on
+a laptop, so the round ships one seed, not the mean. The pick is fixed now:
+
+- Only seeds that pass all seven strict checks alone can ship.
+- If more than one can, the one whose edited AI is closest to the three-seed mean ships. Ties go
+  to the lower seed number.
+- If none can, nothing ships, even when the mean passes.
+
+The pick goes by closeness to the mean, not by the highest score. The highest score on the
+choosing set is the one it flatters most. The final stage then decides, as before.
+
+**An ensemble of the three seeds is not proposed.** It would run three ModernBERT-base passes
+for every window, about three times the laptop time and about 1.8 GB of weights instead of
+0.6 GB. If the user wants it costed, a timing run on the Mac costs nothing; no Modal spend would
+be needed.
+
+**Reported outside the rule:**
+
+- all five seeds, their mean and their spread, per check;
+- check 5 without Claude-instant (mean and per seed);
+- RAID humans on stage 1's 224-text set (section 17.23.3);
+- every generator and humaniser, and the 1,000 fresh pool humans;
+- each seed against V2.
+
+#### 17.23.3 Measure the seed spread first? Widen the choosing set?
+
+**No separate spread run.** The three new seeds are the spread measurement. A cheaper
+"measure first" step would still have to train seeds, so it would cost the same and add a round.
+The report gives the per-check spread over all five seeds.
+
+**RAID humans: yes, widen, from data already on the SSD, at no Poe cost.**
+
+- **The problem.** At the 5 % point, H14's fail was 12 flagged of 224 against a limit of 11.2,
+  so one text decided it. At n 224 the standard error is about 1.5 points.
+- **What is on the SSD.** The cached RAID file `partial-train/0000.parquet` (all abstracts) holds
+  5,709 human rows from 519 abstract sources in our test base split. These are the only RAID
+  abstracts our training never saw (section 13). Each source has one clean text and ten attacked
+  ones.
+- **What the choosing part would get.** By the existing hash of `raid:<source_id>` (section 13's
+  `holdout.assign`), **264 of those sources, 2,904 rows** fall in the choose half. That is about
+  13 times today's 224. The rows are not independent, since each source gives 11 rows, but there
+  are 264 sources against today's roughly 112 clean ones.
+- **The final half stays unread.** Final-half sources get their part from the same hash and are
+  not loaded.
+- **Check 4's human rates move to the wider set,** fixed now, for every model, with live's rate
+  read on the same set. The 224-text figures are reported outside the rule.
+- **Not fitted to stage 1.** The widening was motivated by stage 1's noise, but it can move any
+  model either way. It is fixed before any number on the wider set exists.
+- **Checks before scoring:** pipeline.exclude, the leak index, and a check that every widened row
+  is in the choose half.
+
+**Polished AI: no free widening.** Polished AI comes from DetectRL's choosing sources (805 texts).
+Our own polished AI (`step2/texts.parquet`, 861 texts) is all train split. The rest of DetectRL's
+polished AI is either outside the academic scope or in the final half. In any case the 5.8-point
+gap is model variance on the same texts, and more texts would not shrink it. Only averaging over
+seeds does, which is what this round does.
+
+#### 17.23.4 Keep the data, or strengthen the dose?
+
+**Keep the data as it is (recommended).** The question is whether the recipe holds across seeds.
+Changing the data as well would test data and seeds together, and the result would answer
+neither question.
+
+**Optional part B, a stronger dose, costed but not recommended now:**
+
+| Job | Calls | Expected points |
+|---|---|---|
+| 200 more humanised pairs (2 humanisers each, mean 53) | 400 | 21,200 |
+| Up to 200 more mined humans with mirrors (68 per human, as in stage 1) | 600 | 13,600 |
+| **Total** | **1,000** | **34,800**; cap 40,000 |
+
+Why not now:
+
+- **The pool is the limit.** Stage 1 mined only 108 humans from 10,000 pool papers. 200 more
+  would need roughly 20,000 more peS2o papers, and stage 1 already had to fill the arXiv-like
+  share from other fields. Whether enough remain is not checked.
+- **It would block stage 2.** The Poe balance is 165,622. Stage 2's cap is 150,000 (expected
+  134,800). Part B at its expected cost would leave 130,822, below stage 2's expected cost, so
+  stage 2 would need a top-up or a smaller test set B.
+- **Its Modal cost** would be another V2 pool scoring (about $0.06) and a rebuild of `fc4h`
+  (CPU, under $0.01).
+
+#### 17.23.5 Steps
+
+1. **Code and rule first.** Write the code in `pipeline/humanise2.py`, reusing humanise1:
+   - training of H16–H18;
+   - the widened RAID human set;
+   - the mean rule, the worst-seed limit and the ship pick, with tests.
+
+   Commit the code, this rule and the seed list before any paid call.
+2. **Train** H16, H17 and H18 on Modal in parallel, on `fc4h`.
+3. **Tell the lead** when training is done and scoring is about to start.
+4. **Score on Modal:**
+   - H16–H18 on cal, calp, dev and choose, and on the humanised and fresh parts (`choose_fix`);
+   - the widened RAID humans, for A, V2 and H16–H18;
+   - H14 and H15 as well, from staging, for the outside-the-rule rows.
+5. **Verify every staged weights file before the volume is deleted** (new; see the H15 mismatch
+   in 17.22):
+   - download each model to SSD staging;
+   - score 24 fixed windows (12 humanised and 12 fresh human, from `choose_fix`) on the Mac in
+     fp32;
+   - compare with the saved Modal scores. Pass: median absolute logit difference ≤ 0.01 and
+     maximum ≤ 0.05, measured bf16 rounding having been 0.002–0.004 and 0.010–0.018;
+   - write the SHA-256 of each file to the report.
+
+   Only when every model passes is `aidetect-robust` deleted. A failing file is fetched again and
+   rechecked. If it still fails, the report says so and the volume stays until the lead decides.
+   This check runs on the Mac CPU, costs nothing, and takes about two minutes per model.
+6. **Report** in a PR against main, not merged, with what got worse stated as plainly as what
+   improved.
+7. **Stop.** Stage 2 needs its own approval.
+
+#### 17.23.6 Cost and caps (measured prices)
+
+Prices: L4 container at $0.00029392 a second (GPU plus 4 CPUs and 16 GB). Stage 1's measured
+times are used.
+
+| Job | Measured basis | Expected | Ceiling |
+|---|---|---|---|
+| 3 training runs | 1,350 s billed each in stage 1 → $0.40 each | $1.19 | $1.59 (27 min + 3 min start each) |
+| Score H16–H18 on cal, calp, dev, choose | 442 s for two models | $0.20 | $0.35 |
+| Score H16–H18 on the humanised and fresh parts | 84 s for four models | $0.02 | $0.08 |
+| Widened RAID humans: tokens (CPU) and scoring for 7 models, about 2,900 windows | 71 s for V2 on 11,000 windows | $0.06 | $0.15 |
+| Upload H14 and H15 weights, volume upkeep | — | $0.01 | $0.03 |
+| Weights check (step 5) | Mac CPU | $0 | $0 |
+| **Total** | | **about $1.48** | |
+
+- **Modal cap: $2.00.** The ceilings add up to $2.20, so the cap is kept by a start check: each
+  job starts only if the spend so far plus its ceiling stays under $2.00. Scoring is the part that
+  stops first, so training is never cut mid-run.
+- **Poe: 0 points.** The balance stays 165,622.
+- **Optional part B, only if separately approved:** Poe cap 40,000 (expected 34,800) and $0.10 more
+  on Modal.
+
+#### 17.23.7 Stage 2 after this round
+
+Stage 2 is unchanged from section 17.20, except that it scores the ship pick of rule part 3 rather
+than "seed 14":
+
+| Stage 2 job | Calls | Expected points |
+|---|---|---|
+| Test set B, by deepseek-v4.1-flash-1017 alone | 2,000 | 74,800 |
+| Humanised final set, 300 + 300, held-out prompts, seen and unseen humanisers | 600 | 60,000 |
+| **Total** | **2,600** | **134,800** |
+
+- **Caps:** Poe 150,000 points; Modal $1.50 without DIPPER, $4.00 with.
+- **Balance:** at the expected cost, stage 2 leaves 30,822 of today's 165,622 points; at the cap,
+  15,622.
+- **Only one model goes to stage 2.** The other seeds are not scored on final-test texts or
+  test set B.
+
+If the mean fails, the worst-seed limit fails, or no seed passes on its own, the round stops,
+2026.12.4 stays, and stage 2 does not run.
