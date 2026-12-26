@@ -9,11 +9,13 @@ retries; nothing starts if the timeout's cost is above --max-usd.
 """
 from __future__ import annotations
 
+import os
+
 import modal
 
 from .bench.budget import CPU_PRICE, MEM_PRICE, gpu_rate
 
-CHECK_S, TRANSLATE_S, STARTUP_S = 25 * 60, 40 * 60, 300
+CHECK_S, TRANSLATE_S, STARTUP_S = int(os.environ.get("S2_CHECK_MIN", 25)) * 60, 40 * 60, 300
 TAG = "full-rs100000"
 MADLAD, OPUS = "google/madlad400-3b-mt", ("Helsinki-NLP/opus-mt-en-zh", "Helsinki-NLP/opus-mt-zh-en")
 
@@ -22,7 +24,8 @@ image = (modal.Image.debian_slim(python_version="3.11")
          .uv_pip_install("torch==2.15.0", "transformers==5.25.0", "pandas>=2.2", "pyarrow>=17",
                          "numpy>=1.26", "sentencepiece", "sacremoses", "protobuf", "nltk",
                          "safetensors", "accelerate")
-         .env({"HF_HOME": "/tmp/hf", "TOKENIZERS_PARALLELISM": "true"})
+         .env({"HF_HOME": "/tmp/hf", "TOKENIZERS_PARALLELISM": "true",
+               "S2_CHECK_MIN": str(CHECK_S // 60)})
          .add_local_python_source("pipeline"))
 bench = modal.Volume.from_name("aidetect-bench")
 

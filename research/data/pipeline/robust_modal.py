@@ -40,7 +40,7 @@ import modal
 from .bench.budget import CPU_PRICE, MEM_PRICE, gpu_rate
 
 TIMEOUT_MIN = int(os.environ.get("RB_TIMEOUT_MIN", 20))
-STARTUP_TIMEOUT_S = 300
+STARTUP_TIMEOUT_S = int(os.environ.get("RB_STARTUP_S", 300))
 PREP_TIMEOUT_S = int(os.environ.get("RB_PREP_TIMEOUT_MIN", 20)) * 60
 VOLUME = "aidetect-robust"
 TAG = "full-rs100000"
@@ -54,7 +54,8 @@ image = (modal.Image.debian_slim(python_version="3.11")
                          "numpy>=1.26", "scikit-learn==1.9.1", "safetensors", "joblib>=1.4",
                          "scipy>=1.13")
          .env({"HF_HOME": "/tmp/hf", "TOKENIZERS_PARALLELISM": "true",
-               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN), "RB_PREP_TIMEOUT_MIN": str(PREP_TIMEOUT_S // 60)})
+               "RB_TIMEOUT_MIN": str(TIMEOUT_MIN), "RB_PREP_TIMEOUT_MIN": str(PREP_TIMEOUT_S // 60),
+               "RB_STARTUP_S": str(STARTUP_TIMEOUT_S)})
          .add_local_python_source("pipeline"))
 vol = modal.Volume.from_name(VOLUME, create_if_missing=True)
 bench = modal.Volume.from_name("aidetect-bench")
@@ -338,6 +339,12 @@ def main(mode: str, max_usd: float = 0.0, specs: str = "", part: str = "choose",
         with vol.batch_upload(force=True) as up:
             up.put_file(str(DATASETS / src), "/in/fix.parquet")
         print(f"[robust] windows per part: {prepare_fix.remote()}")
+        return
+    if mode == "upload-weights":     # e.g. --specs V2 --src <staging>/models/V2 (no compute)
+        with vol.batch_upload(force=True) as up:
+            for name in specs.split(","):
+                up.put_file(str(Path(src) / "model.safetensors"), f"/models/{name}/model.safetensors")
+        print(f"[robust] uploaded {specs}")
         return
     if mode == "fetch-weights":
         for name in parse_specs(specs):
