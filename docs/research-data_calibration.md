@@ -3687,3 +3687,113 @@ shows the count out of 224 next to every rate. For the means, that count can be 
 - the clean-only rate, which is the same 224 texts as check 4.
 
 There is no change to spend.
+
+### 17.25 Three-seed result: the recipe fails on average, 2026.12.4 stays
+
+The rule is section 17.24 as committed in `9028b98`, before any scoring, with check 4 on the 224
+clean RAID humans. Full tables are in `research/data/reports/humanise_seeds.md` and `.json`.
+
+**Verdict.** Every part of the rule fails:
+
+- **The three-seed mean fails three checks:**
+  - RAID humans at the 5 % point: 7.1 % (16 of 224), against a limit of 5 %;
+  - RAID humans at the 1 % point: 1.2 % (2.7 of 224), against a limit of 1 %;
+  - polished AI: 69.0, against a floor of 69.9.
+- **The worst-seed limit fails twice:** H17 on RAID humans (2.2 % and 8.0 %), and H18 on polished
+  AI (63.4).
+- **No seed passes all seven checks alone.** Every new seed fails RAID humans at the 5 % point.
+
+So nothing ships, and stage 2 does not run.
+
+**The main finding.** The RAID human failure is not the one-text knife edge stage 1 suggested.
+
+| | H16 | H17 | H18 | H14 | H15 | Live |
+|---|---|---|---|---|---|---|
+| RAID humans flagged at the 5 % point (of 224) | 15 | 18 | 15 | 12 | 11 | 8 |
+
+The limit is 11.2. H15's pass was the low end of the spread. The recipe raises false flags on
+clean RAID human abstracts at the 5 % point, by about 7 texts in 224 against live. The widened
+set, reported outside the rule, agrees: at the 5 % point live flags 4.4 % (97 of 2,214), against
+6.7–7.8 % for H16–H18. V2, the four-class model without humanised data, flags 15 of 224 too, so
+the rise comes from the four-class recipe, not from the humanised data.
+
+**What improved (mean of H16–H18, live in brackets):**
+
+| Measure | Mean of H16–H18 | Live |
+|---|---|---|
+| Humanised AI caught | 73.3 | 38.3 |
+| Edited AI | 67.8 | 46.4 |
+| Polished human false flags | 2.7 | 6.7 |
+| Humanised human false flags | 1.3 | 3.9 |
+| Back-translated AI | 26.8–45.4 by seed | 11.6 |
+| Fresh pool humans at the 5 % point | 0.6–1.1 by seed | 2.0 |
+| Unedited AI | 83.1 | 82.3 |
+| RAID AI caught | 87.7 | 85.0 |
+
+The humanised AI gain's interval is +26.1 to +43.6 points.
+
+**What got worse:**
+
+| Measure | H16–H18 (mean or range) | Live |
+|---|---|---|
+| RAID humans at the 5 % point | 7.1 % | 3.6 % |
+| RAID humans at the 1 % point | 1.2 % (H17 alone: 2.2 %, 5 of 224) | 0.4 % |
+| Polished AI | 69.0 (H18: 63.4) | 72.9 |
+| RAID AUROC | 0.9826–0.9837 | 0.9847 |
+
+The AUROC dip is within the allowed 0.005.
+
+**The seed spread is large.** These are the gaps between the highest and lowest of H16–H18, on
+the same texts:
+
+| Measure | Spread (points) |
+|---|---|
+| Edited AI | 13.4 (60.7 to 74.1) |
+| Humanised AI | 17.5 |
+| Polished AI | 8.9 |
+| Unedited AI | 4.7 |
+
+The recipe is unstable across seeds as well as worse on RAID humans. H18 is the weak seed on
+almost every AI measure.
+
+**Check 5 without Claude-instant** (reported outside the rule): the mean of H16–H18 is 83.7,
+against a floor of 81.0, a pass. H18 fails at 79.4. Without Claude-instant the polished AI check
+would pass on the mean, but the RAID human check fails either way, so the verdict does not
+change.
+
+**H14, H15 and the five-seed mean** (reported outside the rule): the five-seed mean fails RAID
+humans at the 5 % point (6.3 %, 14.2 of 224) and polished AI (68.7).
+
+**Weights check** (section 17.23.5, step 5): H16–H18 were fetched to SSD staging,
+`datasets/staging_models/humanise2-20261226/models/`. Each was scored on 24 windows on the Mac in
+fp32 against the saved Modal scores:
+
+| Model | Median difference | Maximum difference | SHA-256 (first 12) |
+|---|---|---|---|
+| H16 | 0.0055 | 0.017 | 33f17dcc1b17 |
+| H17 | 0.0035 | 0.012 | fe7490cea114 |
+| H18 | 0.0023 | 0.017 | c4e562c4bd61 |
+
+All passed, and the full hashes are in `datasets/humanise2/verify.json`. The Modal volume
+`aidetect-robust` was deleted after that: no apps are running, and only `aidetect-bench`
+remains.
+
+**Spend:** Modal $1.39 of the $2.00 approved:
+
+| Job | Cost |
+|---|---|
+| Training | $1.14 |
+| Scoring and tokenising | $0.25 |
+
+Poe: 0 points, and the balance stays 165,622. Nothing is in the live folders. Final-test texts
+and test set B are untouched.
+
+**What this says about the humanised direction:**
+
+- Humanised and edited AI improve a lot on every seed.
+- The four-class recipe raises RAID human false flags at the 5 % point, and it varies by up to 13
+  points between seeds.
+
+A further round would have to target RAID-style human abstracts directly, for example as
+calibration or training humans. Otherwise it would hit the same wall. That would need a new plan
+and approval.
