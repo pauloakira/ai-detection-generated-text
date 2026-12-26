@@ -3201,3 +3201,132 @@ rate) against what is left of the cap before it starts. Spend is logged in
 gets one last chance on the Claude-instant question. Weights go only to SSD staging, never to the
 live folders. Only the seed 14 candidates (H14 and H14sel) are fetched. Final-test texts and test
 set B stay untouched.
+
+### 17.22 Stage 1 result: no candidate eligible, 2026.12.4 stays
+
+Full tables: `research/data/reports/humanise_stage1.md`. The rule was scored as committed in
+section 17.21, with Claude-instant inside check 5. The user did not answer the Claude-instant
+question before scoring started.
+
+**Result.**
+
+- **H15 (seed 15) passes all seven checks.**
+- **H14 (seed 14) fails two:**
+  - RAID humans at the 5 % point: 5.4 % (12 of 224 texts) against a limit of 5.0 %;
+  - polished AI: 65.3 against a floor of 69.9.
+
+The rule needs both seeds, so **no candidate is eligible** and 2026.12.4 stays. Stage 2 is not
+proposed.
+
+**Claude-instant does not decide it.** Without Claude-instant, H14's polished AI is 80.1 against a
+floor of 81.0 (live 84.0 − 3), so it still fails. H14 also fails the RAID check either way.
+
+**R-sel was the same as R-last.** In both runs the lowest weighted monitor loss came at the last
+read, so the "two candidates" were one set of weights per seed. In effect the round tested one
+candidate, not two.
+
+| | Live | H14 | H15 | V2 |
+|---|---|---|---|---|
+| Polished human, 1 % point (≤ 5.0) | 6.7 | 1.8 | 2.3 | 1.5 |
+| Edited AI, mean of six kinds (≥ live + 5) | 46.4 | 62.1 | 68.9 | 67.0 |
+| Unedited AI (≥ live − 3) | 82.3 | 82.7 | 82.5 | 81.1 |
+| Polished AI (≥ live − 3) | 72.9 | **65.3** | 71.1 | 67.8 |
+| Polished AI without Claude-instant (outside the rule) | 84.0 | 80.1 | 86.0 | 84.7 |
+| RAID AUROC | 0.9847 | 0.9841 | 0.9835 | 0.9852 |
+| RAID AI caught | 85.0 | 87.4 | 87.2 | 85.6 |
+| RAID humans, 1 % point | 0.4 | 0.4 | 0.9 | 0.4 |
+| RAID humans, 5 % point (≤ 5.0) | 3.6 | **5.4** | 4.9 | 6.7 |
+| **Humanised AI** (n 120; ≥ live + 10, interval above 0) | 38.3 | 71.7 | 77.5 | 63.3 |
+| Gain on live, 95 % interval | – | +23.3 to +43.3 | +29.2 to +49.2 | +14.2 to +35.8 |
+| Humanised human, 1 % point (n 76; ≤ 5.0) | 3.9 | 1.3 | 0.0 | 1.3 |
+| Fresh pool humans, 1 % / 5 % point (n 1,000) | 0.3 / 2.0 | 0.3 / 0.9 | 0.3 / 0.8 | 0.4 / 1.0 |
+
+**What improved.**
+
+- **Humanised AI roughly doubles.** It goes from 38.3 % on live to 72–78 %, on prompts the model
+  never trained on. The gain holds on gpt-5.4-nano, the humaniser never in training: 58.3 % on live
+  against 77.8 % on both seeds. It also holds for H6, the strongest prompt: 19.6 % against 68–70 %.
+- **Humanised AI is 8–14 points above V2,** so the humanised training data adds to what the
+  four-class data already gave.
+- **No harm to humans** on our own texts: humanised human is 0–1.3 % (live 3.9 %), and fresh pre-2022
+  humans 0.3 % at the 1 % point.
+- **Back-translated AI:** 23.7 / 35.0 against live's 11.6.
+- **Polished human:** 1.8 / 2.3 against 6.7.
+
+**What got worse, or did not move.**
+
+- **Polished AI on seed 14:** 65.3, 7.6 points under live. Seed 15 is 1.8 points under. Without
+  Claude-instant, seed 14 is still 3.9 points under live.
+- **RAID humans at the 5 % point** rise from 3.6 % to 4.9–5.4 % (11–12 of 224, against live's 8).
+  The 108 mined humans did not bring it down: V2 itself is at 6.7 %.
+- **The seeds differ a lot:** 5.8 points on polished AI and 6.8 on edited AI between two runs of
+  the same data. A check decided by one or two texts out of 224 sits inside that spread.
+- **Humanised text from qwen4-max's abstracts stays the hardest:** 57.5–60 % caught (live 30.0),
+  against 90–92.5 % for gpt-5.4's.
+
+**What the smaller data means.**
+
+- **Mining:** 108 humans were mined, not up to 300, because only 108 of 10,000 reached V2's 5 %
+  point. Mining was the only part aimed at RAID's humans, and it was a third of the plan.
+- **Humanised pairs:** 341 were kept, not 500. 159 were dropped by the 0.4 similarity floor and the
+  twin rule.
+- **Training data:** 1,284 windows were added to V2's 26,214, about 5 %.
+
+So this round tests a light dose. The large humanised-AI gain came from 682 humanised texts (341
+pairs). The checks that failed (polished AI and RAID humans) are not ones the new data targeted
+directly.
+
+**Spend.**
+
+- **Poe: 124,876 points** of the 135,000 approved. That is 2,664 for the probe and 122,212 for
+  1,738 calls. 17 calls failed: safety refusals, texts cut off at length, and one stream error.
+  - The balance went from 290,498 before to **165,622** after.
+  - The start was 300 above section 17.19's after-figure of 290,198, so the balance rose by 300
+    between the two rounds.
+- **Modal: about $1.05** of the $2.00 approved, estimated from billed seconds:
+  - two training runs: $0.80;
+  - scoring: $0.17;
+  - pool and tokens: $0.09.
+
+  The volume is deleted, and no app is left running.
+
+**Measured prices this round, points per call:**
+
+| Model | Humanise | Abstract | Polish |
+|---|---|---|---|
+| claude-sonnet-5.6 | 251–294 | 395 | – |
+| qwen4-max | 180 | 155–166 | – |
+| gpt-5.4 | 146–150 | 116–129 | – |
+| gpt-5.4-mini | 38.4 | 32.7 | 31.7 |
+| claude-haiku-5.5 | 30.7 | 150 | 17.4 |
+| mistral-5-flash | 25.4 | 19.4 | – |
+| gpt-5.4-nano | 14.0 | – | – |
+| llama-3.3-70b | 14.1 | 7.0 | 12.1 |
+
+**Weights.** H14 and H15 are on SSD staging, in
+`datasets/staging_models/humanise1-20261226/models/`, with their training logs. Section 17.21
+named only seed 14 for fetching. H15 was kept as well, so the passing seed is not lost; nothing is
+in the live folders.
+
+One H15 file needed fixing. H15 was fetched twice. In the second fetch, the main H15 weights file
+did not match the scores in this report. On 24 windows (12 humanised, 12 fresh human), scored on
+the Mac in fp32, its logits differed from the saved scores by a median of 0.057 and up to 0.753.
+The copy from the first fetch, saved as `H15/sel`, matched with a median of 0.002 and a maximum
+of 0.018. H14 matched with a median of 0.004 and a maximum of 0.010. Both of those are bf16
+rounding. The first-fetch copy is now H15's only weights file, so the staged H15 is the model that
+was scored. The mismatched file was deleted. The Modal volume had already been deleted, so the
+cause can't be checked. The scores and checks in this section are unaffected: they were computed on
+Modal before either fetch.
+
+**Open, for the user.**
+
+The rule as fixed says 2026.12.4 stays. Three ways forward that would each need a decision and an
+approval:
+
+- **A third seed** is not in the rule. Adding one now, after seeing the result, would be choosing
+  the rule to fit the result.
+- **A new round** with the RAID and polished-AI checks targeted more directly.
+- **Shipping H15 alone** would go against the rule's both-seeds condition. It would have to be the
+  user's explicit decision, before any final-test text is read.
+
+Final-test texts and test set B are untouched.
