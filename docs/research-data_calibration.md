@@ -3661,3 +3661,29 @@ $2.00.
 - the SHA-256 of each file is recorded.
 
 `aidetect-robust` is deleted only after all three pass.
+
+#### Decision on the RAID set: choice (ii), made before any scoring
+
+The lead chose **(ii)** as coordinator. It is not the user's words: the lead is telling the user,
+who can overrule it before scoring starts. The reasons the lead gave:
+
+- the widening was approved as "more independent humans", and it does not deliver that;
+- (i) would silently change what check 4 measures, and no limit was ever set for attacked human
+  text;
+- (ii) is check 4 exactly as stage 1 used it, chosen before any score of H16–H18 exists.
+
+**What changes in the rule.** Check 4's human rates (≤ 1 % at the 1 % point, ≤ 5 % at the 5 %
+point, or live's rate if higher) read **stage 1's 224 clean RAID humans**, as in stage 1. This
+applies to the mean rule, the worst-seed limit and the shipped seed. `humanise2.report` asserts
+the 224.
+
+**The one-text knife edge remains.** On 224 texts, one text moves a rate by 0.45 points. The
+5 % limit is 11.2 texts, so 11 flagged passes and 12 fails, and H14 failed at 12. The report
+shows the count out of 224 next to every rate. For the means, that count can be a fraction.
+
+**The widened set is reported outside the rule for every model.** The report shows:
+
+- all 2,214 rows (clean plus attacked), with counts;
+- the clean-only rate, which is the same 224 texts as check 4.
+
+There is no change to spend.

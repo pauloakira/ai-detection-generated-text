@@ -39,6 +39,7 @@ WORST = {"polished_max": 0.07, "edited_gain": 0.03, "unedited_drop": 0.05, "auro
          "humanised_gain": 0.05, "humanised_human_max": 0.07}
 
 VERIFY_N, VERIFY_MEDIAN, VERIFY_MAX = 12, 0.01, 0.05
+RAID_CLEAN_N = 224                 # check 4's RAID humans: stage 1's clean texts (docs 17.24, choice ii)
 
 
 def names(seeds=SEEDS) -> list[str]:
@@ -54,7 +55,8 @@ def _u(key: str) -> float:
 
 def raid_wide() -> None:
     """RAID abstracts humans never trained on (test base split), choose half by section 13's hash,
-    minus pretraining-overlap sources and leaks. Clean and attacked rows (docs 17.23.3)."""
+    minus pretraining-overlap sources and leaks. Clean and attacked rows (docs 17.23.3). Reported
+    outside the rule only (docs 17.24, choice ii)."""
     import pyarrow.parquet as pq
 
     from .bench.data import _base_split
@@ -265,13 +267,15 @@ def report(out: str) -> None:
     from .step2 import measure
 
     new, old = names(), names(OLD)
+    from .robust import live_bench
+
+    rb = live_bench("choose")["raid_slice"]
+    assert ((rb.domain == "abstracts") & (rb.label == 0) & (rb.attack == "none")).sum() == RAID_CLEAN_N
     R, meta = measure(new + old + ["V2"], live_rule=("A",))
     hf = {n: H1.hum_flags(n) for n in R}
     for n in R:
         R[n] |= H1.hum_checks(hf[n], hf["A"])
-        R[n]["raid_224"] = dict(R[n]["raid"])
-        R[n]["raid_wide"] = rw_rates(n)
-        R[n]["raid"] |= {"fpr1": R[n]["raid_wide"]["fpr1"], "fpr5": R[n]["raid_wide"]["fpr5"]}
+        R[n]["raid_wide"] = rw_rates(n)      # reported only: check 4 reads the 224 clean texts
         R[n]["polished_ai_without_claude_instant"] = H1.without(
             R[n], meta, "paraphrase_polish_llm", "Claude-instant")
     for n in R:
@@ -309,13 +313,17 @@ def _write(R: dict, M: dict, D: dict, meta: pd.DataFrame, out: str) -> None:
     row = lambda lab, fn, cs=cols: f"| {lab} | " + " | ".join(fn(X[n]) for n in cs) + " |"  # noqa: E731
     head = lambda cs: ["| | " + " | ".join(cs) + " |", "|" + "---|" * (len(cs) + 1)]  # noqa: E731
     rw = R["A"]["raid_wide"]
+    nh = RAID_CLEAN_N
+    cnt_ = lambda q: f"{100 * q:.1f} ({q * nh:.3g}/{nh})"  # noqa: E731  (a mean may be fractional)
     pol = (meta.kind == "paraphrase_polish_human").values
     L = ["# Humanised AI text: three fresh seeds of the stage 1 recipe", "",
          "Rule: docs sections 17.23.2 and 17.24, fixed before any training or scoring. The verdict "
          "reads H16, H17 and H18 only (mean3 = their mean); H14, H15 and the five-seed mean (mean5) "
          "are reported outside the rule. A is the live model (2026.12.4) as deployed. % flagged as "
-         "AI at each model's own 1 % point unless stated. RAID human rates are on the widened set "
-         f"({rw['n']} texts from {rw['n_sources']} sources, {rw['n_clean']} of them clean). No "
+         "AI at each model's own 1 % point unless stated. Check 4's RAID human rates read stage 1's "
+         f"{nh} clean RAID humans (docs 17.24), so one text still moves a rate by "
+         f"{100 / nh:.2f} points; counts are shown next to them. The widened set ({rw['n']} texts "
+         f"from {rw['n_sources']} sources, clean plus attacked) is reported outside the rule. No "
          "final-test text and no test set B was scored.", "",
          f"**Mean of three passes all seven checks:** {'yes' if D['mean_passes'] else 'no'}. "
          f"**Every seed within the worst-seed limit:** {'yes' if D['worst_seed_passes'] else 'no'}. "
@@ -329,8 +337,8 @@ def _write(R: dict, M: dict, D: dict, meta: pd.DataFrame, out: str) -> None:
           row("**polished AI**", lambda r: pc(r["kinds@1"]["paraphrase_polish_llm"])),
           row("RAID abstracts (choose half), AUROC", lambda r: f"{r['raid']['auroc']:.4f}"),
           row("RAID AI caught", lambda r: pc(r["raid"]["tpr1"])),
-          row(f"RAID human, 1 % point (widened, n {rw['n']})", lambda r: pc(r["raid"]["fpr1"])),
-          row("RAID human, 5 % point (widened)", lambda r: pc(r["raid"]["fpr5"])),
+          row(f"RAID human, 1 % point (texts of {nh} clean)", lambda r: cnt_(r["raid"]["fpr1"])),
+          row(f"RAID human, 5 % point (texts of {nh} clean)", lambda r: cnt_(r["raid"]["fpr5"])),
           row(f"**humanised AI** (n {R['A']['n_hum_ai']})", lambda r: pc(r["humanised_ai@1"])),
           row("change against live, 95 % interval", lambda r: ci(r["humanised_gain_ci"])),
           row(f"**humanised human** (n {R['A']['n_hum_human']})", lambda r: pc(r["humanised_human@1"]))]
@@ -347,9 +355,11 @@ def _write(R: dict, M: dict, D: dict, meta: pd.DataFrame, out: str) -> None:
               r["polished_ai_without_claude_instant"] >= R["A"]["polished_ai_without_claude_instant"] - 0.03 - 1e-9))]
     sub = ["A", *new, *old, "V2"]
     L += ["", "| | " + " | ".join(sub) + " |", "|" + "---|" * (len(sub) + 1)]
-    L += [row("RAID human, 1 % point, stage 1's 224 clean texts", lambda r: pc(r["raid_224"]["fpr1"]), sub),
-          row("RAID human, 5 % point, stage 1's 224 clean texts", lambda r: pc(r["raid_224"]["fpr5"]), sub),
-          row(f"RAID human, 1 % point, widened clean only (n {rw['n_clean']})",
+    L += [row(f"RAID human, 1 % point, widened clean + attacked (n {rw['n']})",
+              lambda r: f"{pc(r['raid_wide']['fpr1'])} ({round(r['raid_wide']['fpr1'] * rw['n'])})", sub),
+          row(f"RAID human, 5 % point, widened clean + attacked (n {rw['n']})",
+              lambda r: f"{pc(r['raid_wide']['fpr5'])} ({round(r['raid_wide']['fpr5'] * rw['n'])})", sub),
+          row(f"RAID human, 1 % point, widened clean only (n {rw['n_clean']}, the same texts as check 4)",
               lambda r: pc(r["raid_wide"]["clean_fpr1"]), sub),
           row("RAID human, 5 % point, widened clean only", lambda r: pc(r["raid_wide"]["clean_fpr5"]), sub),
           row("humanised human, 5 % point", lambda r: pc(r["humanised_human@5"]), sub),
@@ -367,7 +377,7 @@ def _write(R: dict, M: dict, D: dict, meta: pd.DataFrame, out: str) -> None:
                    ("unedited AI", lambda r: r["kinds@1"]["direct_prompt"]),
                    ("polished AI", lambda r: r["kinds@1"]["paraphrase_polish_llm"]),
                    ("RAID AI caught", lambda r: r["raid"]["tpr1"]),
-                   ("RAID human, 5 % point (widened)", lambda r: r["raid"]["fpr5"]),
+                   ("RAID human, 5 % point (224 clean)", lambda r: r["raid"]["fpr5"]),
                    ("humanised AI", lambda r: r["humanised_ai@1"]),
                    ("humanised human", lambda r: r["humanised_human@1"])):
         L.append(f"| {lab} | {_spread(R, new, f)} | {_spread(R, five, f)} |")
