@@ -3797,3 +3797,70 @@ and test set B are untouched.
 A further round would have to target RAID-style human abstracts directly, for example as
 calibration or training humans. Otherwise it would hit the same wall. That would need a new plan
 and approval.
+
+### 17.26 A staging calibration file for testing H16 in the app (not eligible)
+
+**The request.** The user wants to try the result in the app: "After this round I would like to
+test what we have, please" (relayed by the lead). The file below changes neither the rule nor
+the verdict of section 17.25. Nothing went into the live `calibration/` folder, and nothing was
+published.
+
+**Which model: H16, marked not eligible.**
+
+- Nothing passed, so the model is the one the rule's tie-break picks among H16–H18: edited AI
+  closest to the three-seed mean (68.5 against 67.8).
+- The file says `"eligible": false`, and its `notes` say it fails RAID humans at the 5 % point
+  (15 of 224).
+
+**Where the file is.** `datasets/staging_calibration/humanise2-H16-not-eligible/calibration.json`
+on the SSD. It is built by `python -m pipeline.humanise2 calibration`.
+
+**What the file holds:**
+
+- **Window:** `window.normaliser_version: 2`.
+- **ModernBERT** (`detectors.modernbert`):
+  - `model` is `datasets/staging_models/humanise2-20261226/models/H16`, relative to the data
+    root, with its `model_sha256` (33f17dcc…);
+  - `num_labels: 4`, `ai_classes: [2, 3]`, `features: ["logit"]`;
+  - the scaler and coefficients are fitted on H16's accusation logit.
+- **Fusion:** ModernBERT only.
+- **Thresholds:** exactly the ones the round judged H16 by.
+  - They come from `robust.calibrate`, which is 2026.12.4's procedure on the pre-registered
+    calibration windows: train-split out-of-fold fusion, and the stricter threshold over the
+    academic calibration pools and the unfamiliar pool.
+  - Then the round's polished-calibration limit applies. At the 1 % point it does not bind for
+    H16: polished calibration humans are flagged at 1.7 %.
+  - The code asserts these thresholds equal the report's. Nothing was tuned for the test.
+- **Operating points:** measured as `train.py` measures them, on split=test academic English
+  windows with no attack, using normaliser version 2. There are 6,278 human and 7,476 AI windows.
+  2026.12.4's AI windows were the same 7,476. Its 6,422 human windows included the 144 that the
+  pretraining-overlap exclusion has since removed.
+
+  | Target FPR | Threshold | Sensitivity | Specificity | 2026.12.4 |
+  |---|---|---|---|---|
+  | 1 % | 0.9841 | 0.897 | 0.998 | 0.878 / 0.999 |
+  | 5 % | 0.9375 | 0.949 | 0.988 | 0.953 / 0.991 |
+
+**Checked with the backend's own loader.** On PR #18's branch `claude/fourclass-staging`,
+`parse_calibration` reads the file. The model path resolves under the data root, the weights'
+SHA-256 matches, and the fusion lacks no detector.
+
+**GPT-2 and TF-IDF are left out of the file,** which is the minimum honest version:
+
+- in 2026.12.4 they sit outside the fusion ("calibrated for display only"), and the verdict and
+  thresholds use ModernBERT alone;
+- fitting them again on version 2 text would cost GPT-2 feature extraction on Modal and would
+  change no verdict;
+- reusing 2026.12.4's fits would label version 1 fits as if they were made for this file.
+
+What the app does without them, per PR #18's code:
+
+- TF-IDF reports "no calibration provides it" and is unavailable;
+- GPT-2 falls back to its uncalibrated default score, which is display only;
+- the verdict is unaffected, because `missing_detectors` checks only the fusion's detectors.
+
+If the user wants those panels calibrated, that is a separate small job.
+
+**Cost.** Scoring H16 on the 13,754 test windows took 106 s on L4 ($0.031), plus $0.002 for
+tokenising. The round's Modal total is **$1.42 of the $2.00**. The Modal volume was deleted
+afterwards, and only `aidetect-bench` remains.

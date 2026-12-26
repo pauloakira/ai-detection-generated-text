@@ -390,9 +390,130 @@ def _write(R: dict, M: dict, D: dict, meta: pd.DataFrame, out: str) -> None:
                    "models": R, "means": M}, fh, indent=1, default=float)
 
 
+# ------------------------------------------------------------------------------ staging calibration
+STAGING_ROOT = "datasets/staging_models/humanise2-20261226/models"   # relative to the data root
+
+
+def calibration(name: str, version: str, eligible: bool, note: str) -> dict:
+    """A staging calibration.json for one model (docs 17.26): the score map, fusion and thresholds
+    exactly as the round judged it (robust.calibrate, the procedure of 2026.12.4, plus the
+    polished-calibration limit), operating points measured on split=test academic windows."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import GroupKFold
+
+    from .paths import WINDOWS
+    from .robust import SCORES, cal_table
+    from .train import (MB_FEATURES, TARGET_FPRS, fit_modernbert, group_bootstrap, sigmoid,
+                        threshold_at_fpr)
+
+    cal = cal_table()
+    d = cal.assign(logit=cal.win_id.map(pd.read_parquet(SCORES / name / "cal.parquet")
+                                        .set_index("key").logit))
+    assert d.logit.notna().all()
+    tr = d[d.split == "train"]
+    oof = np.empty(len(tr))
+    for i, j in GroupKFold(n_splits=5).split(tr, tr.label, tr.group_id):
+        oof[j] = fit_modernbert(tr.iloc[i]).decision_function(tr.iloc[j][["logit"]].values)
+    fusion = LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000).fit(
+        sigmoid(oof)[:, None], tr.label.values)
+    mb = fit_modernbert(tr)
+    fused = lambda x: sigmoid(fusion.decision_function(  # noqa: E731
+        sigmoid(mb.decision_function(np.asarray(x)[:, None]))[:, None]))
+    h = d[(d.split != "train") & d.english]
+    pool = pd.Series(np.where(h.split == "calib", "academic:" + h.source, "unfamiliar"), index=h.index)
+    hs = pd.Series(fused(h.logit.values), index=h.index)
+    th = {t: max(threshold_at_fpr(g.values, t) for _, g in hs.groupby(pool)) for t in TARGET_FPRS}
+    # the round's rule: the 1 % point is raised until it holds 5 % on polished calibration humans
+    cp = fused(pd.read_parquet(SCORES / name / "calp.parquet").logit.values)
+    plain = dict(th)
+    th[0.01] = max(th[0.01], threshold_at_fpr(cp, H1.step2.POLISHED_CAL_MAX))
+    th[0.05] = min(th[0.05], th[0.01])
+    # check against the thresholds the report used
+    fu2, th2 = H1.v2_rule(name)
+    assert all(abs(th[t] - th2[t]) < 1e-12 for t in TARGET_FPRS), "thresholds differ from the report"
+    # operating points on split=test, academic, no attack, English (as train.py measures them)
+    x = pd.read_parquet(SCORES / name / "testv2.parquet").set_index("key").logit
+    w = pd.read_parquet(WINDOWS / "windows_reduced.parquet", columns=["win_id", "group_id", "label"])
+    test = w[w.win_id.isin(x.index)].copy()
+    assert len(test) == len(x)
+    test["fused"] = fused(x.reindex(test.win_id).values)
+    ops = []
+    for t in TARGET_FPRS:
+        m = group_bootstrap(test, (test.fused.values >= th[t]).astype(int))
+        ops.append({"target_fpr": t, "threshold": th[t], **m,
+                    "threshold_before_polished_limit": plain[t],
+                    "calib_fpr": float((hs.values >= th[t]).mean()),
+                    "calib_fpr_by_pool": {r: float((g.values >= th[t]).mean())
+                                          for r, g in hs.groupby(pool)},
+                    "n_calib_human": int(len(hs)),
+                    "polished_calib_fpr": float((cp >= th[t]).mean())})
+    dense = lambda p: {"features": MB_FEATURES,  # noqa: E731
+                       "scaler": {"mean": p.named_steps["scaler"].mean_.tolist(),
+                                  "std": p.named_steps["scaler"].scale_.tolist()},
+                       "coef": p.named_steps["clf"].coef_[0].tolist(),
+                       "intercept": float(p.named_steps["clf"].intercept_[0])}
+    from .paths import SSD as root
+
+    rel = f"{STAGING_ROOT}/{name}"
+    sha = hashlib.sha256(open(root / rel / "model.safetensors", "rb").read()).hexdigest()
+    from datetime import datetime, timezone
+
+    return {
+        "version": version,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "eligible": eligible,
+        "notes": note,
+        "window": {"words": 400, "overlap": 50, "max_tokens": 512, "normaliser_version": 2,
+                   "normalisation": "research/data/pipeline/textnorm.py version 2: "
+                                    "repair_glue(normalise(text)) (docs section 16.2)"},
+        "detectors": {"modernbert": {
+            "model": rel, "revision": "", "model_sha256": sha,
+            "base_model": "GeorgeDrayson/modernbert-ai-detection",
+            "base_revision": "08f218f1d05791ad99c26ede421f69c781a50360",
+            "num_labels": 4, "ai_classes": [2, 3], **dense(mb),
+            "output": "P(AI) = sigmoid(intercept + coef . ((x - mean) / std))",
+            "feature_definitions": "logit = logsumexp(z[2], z[3]) - logsumexp(z[0], z[1]) of the "
+                                   "four-class head (pipeline.finetune.ai_logit), tokenizer "
+                                   "truncation max_length = max_tokens"}},
+        "fusion": {"detectors": ["modernbert"], "coef": fusion.coef_[0].tolist(),
+                   "intercept": float(fusion.intercept_[0]),
+                   "output": "P(AI) = sigmoid(intercept + sum(coef[i] * P_i(AI)))",
+                   "fitted_on": "out-of-fold detector probabilities (5-fold GroupKFold), train "
+                                "split of the pre-registered calibration windows (pipeline.robust."
+                                "calibrate, the procedure of 2026.12.4)"},
+        "detectors_outside_fusion": {
+            "lm_features_gpt2": "left out: not part of the verdict; the app shows its uncalibrated "
+                                "default score, if any",
+            "classical_tfidf": "left out: not part of the verdict; unavailable with this file"},
+        "operating_points": ops,
+        "scope": "academic",
+        "operating_points_measured_on": (
+            "split=test, academic register only, no attack, English (windows, normaliser "
+            "version 2). Thresholds: the stricter of the target FPR on split=calib human academic "
+            "windows of each source and on held-aside unseen-domain academic human windows "
+            "(robust.calibrate, as 2026.12.4), then the 1 % point raised until it flags at most "
+            "5 % of the polished calibration humans and the 5 % point capped at the 1 % point "
+            "(the round's rule, docs 17.21 and 17.24). Nothing was tuned for this test."),
+    }
+
+
+def write_calibration(name: str, version: str, eligible: bool, note: str) -> None:
+    c = calibration(name, version, eligible, note)
+    d = DATASETS / "staging_calibration" / version
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "calibration.json").write_text(json.dumps(c, indent=1))
+    print(f"[humanise2] -> {d / 'calibration.json'}")
+    for o in c["operating_points"]:
+        print({k: o[k] for k in ("target_fpr", "threshold", "sensitivity", "specificity",
+                                 "n_human", "n_ai", "calib_fpr", "polished_calib_fpr")})
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["raid-wide", "fix", "runs", "verify", "report"])
+    ap.add_argument("cmd", choices=["raid-wide", "fix", "runs", "verify", "report", "calibration"])
+    ap.add_argument("--version")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--not-eligible", action="store_true")
     ap.add_argument("--out", default="reports/humanise_seeds")
     ap.add_argument("--name")
     ap.add_argument("--dir")
@@ -405,5 +526,7 @@ if __name__ == "__main__":
         print(runs())
     elif a.cmd == "verify":
         verify(a.name, a.dir)
+    elif a.cmd == "calibration":
+        write_calibration(a.name, a.version, not a.not_eligible, a.note)
     else:
         report(a.out)
