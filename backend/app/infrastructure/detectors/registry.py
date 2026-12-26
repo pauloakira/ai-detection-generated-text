@@ -31,14 +31,16 @@ class DetectorRegistry:
     def __init__(self, settings: Settings, repo: ModelRepository | None = None) -> None:
         self.settings = settings
         self.repo = repo or ModelRepository(settings=settings)
-        self._calibration = load_calibration(self.repo, settings.calibration_version)
+        self._calibration = load_calibration(self.repo, settings.calibration_version,
+                                             settings.calibration_file)
         self.cheap: list[Detector] = [
             HeuristicDetector(),
             NaiveBayesDetector(artifacts_dir=self.repo.artifacts_dir),
         ]
         self.lm = LMFeaturesDetector(self.repo, self.calibration, device=settings.device,
                                      max_tokens=self._calibration.window.max_tokens)
-        self.encoder = EncoderDetector(self.repo, self.calibration, device=settings.device)
+        self.encoder = EncoderDetector(self.repo, self.calibration, device=settings.device,
+                                       model_dir_override=settings.encoder_model_dir)
         self.classical = ClassicalTfidfDetector(self.repo, self.calibration)
         self.heavy: list[LMFeaturesDetector | EncoderDetector] = [self.lm, self.encoder]
         self._thread: threading.Thread | None = None
@@ -51,7 +53,8 @@ class DetectorRegistry:
         return self._calibration
 
     def reload_calibration(self) -> Calibration:
-        self._calibration = load_calibration(self.repo, self.settings.calibration_version)
+        self._calibration = load_calibration(self.repo, self.settings.calibration_version,
+                                             self.settings.calibration_file)
         return self._calibration
 
     def _loadable(self) -> list[ClassicalTfidfDetector | LMFeaturesDetector | EncoderDetector]:

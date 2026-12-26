@@ -65,6 +65,8 @@ def loaded_from(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             return SimpleNamespace(to=lambda d: {})
 
     class Model:
+        config = SimpleNamespace(num_labels=2)
+
         def to(self, d: Any) -> Model:
             return self
 

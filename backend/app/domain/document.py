@@ -57,6 +57,8 @@ class WindowConfig:
     overlap: int = 50
     max_tokens: int = 512
     min_words: int = 25  # shorter chapters/remnants carry too little signal
+    # 1 = textnorm.normalise; 2 = also repair_glue ("cells.The" -> "cells. The").
+    normaliser_version: int = 1
 
 
 class Band(StrEnum):

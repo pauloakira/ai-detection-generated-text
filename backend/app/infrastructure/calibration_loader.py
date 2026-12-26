@@ -24,10 +24,13 @@ from app.infrastructure.models_repo import ModelRepository
 log = logging.getLogger(__name__)
 
 
-def load_calibration(repo: ModelRepository, version: str | None = None) -> Calibration:
+def load_calibration(repo: ModelRepository, version: str | None = None,
+                     file: Path | None = None) -> Calibration:
+    """`file` (env CALIBRATION_FILE) loads exactly that calibration.json; otherwise
+    the newest under <MODELS_DIR>/calibration/ (or the pinned `version`)."""
     loaded: list[tuple[str, str, Calibration]] = []
     errors: list[str] = []
-    for path in repo.calibration_files(version):
+    for path in repo.calibration_files(version, file):
         try:
             data = json.loads(path.read_text())
             cal = parse_calibration(data, base_dir=path.parent)
@@ -72,9 +75,15 @@ def _detector(raw: Mapping[str, Any], base_dir: Path) -> DetectorCalibration:
     if not (len(names) == len(mean) == len(std) == len(coef)):
         raise ValueError("features, scaler mean/std and coef lengths differ")
     model, sha = raw.get("model"), raw.get("model_sha256")
+    k = int(raw["num_labels"]) if raw.get("num_labels") is not None else None
+    ai = tuple(int(c) for c in raw["ai_classes"]) if raw.get("ai_classes") is not None else None
+    if ai is not None and (not ai or k is None or any(not 0 <= c < k for c in ai)
+                           or len(set(ai)) == k):
+        raise ValueError(f"ai_classes {list(ai)} do not fit num_labels {k}")
     return DetectorCalibration(names, mean, std, coef, _scalar(logistic["intercept"]),
                                model=str(model) if model else None,
-                               model_sha256=str(sha).strip().lower() if sha else None)
+                               model_sha256=str(sha).strip().lower() if sha else None,
+                               num_labels=k, ai_classes=ai)
 
 
 def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Calibration:
@@ -84,7 +93,10 @@ def parse_calibration(data: Mapping[str, Any], base_dir: Path = Path(".")) -> Ca
         words=int(w.get("words", 400)),
         overlap=int(w.get("overlap", 50)),
         max_tokens=int(w.get("max_tokens", 512)),
+        normaliser_version=int(w.get("normaliser_version", 1)),
     )
+    if window.normaliser_version not in (1, 2):
+        raise ValueError(f"unknown normaliser_version {window.normaliser_version}")
     detectors = {
         name: _detector(raw, base_dir) for name, raw in (data.get("detectors") or {}).items()
     }

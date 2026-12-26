@@ -40,6 +40,9 @@ class DetectorCalibration:
     # relative to MODELS_DIR (a local fine-tune), not a Hugging Face id.
     model: str | None = None
     model_sha256: str | None = None
+    # Classifier head: number of labels and which ones accuse (None = binary, label 1).
+    num_labels: int | None = None
+    ai_classes: tuple[int, ...] | None = None
 
     def probability(self, features: Mapping[str, float]) -> float:
         z = self.intercept
