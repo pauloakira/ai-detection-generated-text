@@ -49,6 +49,9 @@ class Settings:
     device: str = "auto"
     load_models: bool = True
     calibration_version: str | None = None
+    # Staging (testing a candidate without touching MODELS_DIR's live folders):
+    calibration_file: Path | None = None  # one calibration.json, overrides the folder scan
+    encoder_model_dir: Path | None = None  # ModernBERT folder, overrides the calibration's
     inference_batch: int = 8
     max_upload_bytes: int = 50 * 1024 * 1024
 
@@ -63,6 +66,10 @@ class Settings:
             device=env.get("DEVICE", "auto").lower(),
             load_models=env.get("LOAD_MODELS", "1").lower() not in ("0", "false", "no"),
             calibration_version=env.get("CALIBRATION_VERSION") or None,
+            calibration_file=Path(env["CALIBRATION_FILE"]).expanduser()
+            if env.get("CALIBRATION_FILE") else None,
+            encoder_model_dir=Path(env["ENCODER_MODEL_DIR"]).expanduser()
+            if env.get("ENCODER_MODEL_DIR") else None,
             inference_batch=max(1, int(env.get("INFERENCE_BATCH", "8"))),
             max_upload_bytes=int(float(env.get("MAX_UPLOAD_MB", "50")) * 1024 * 1024),
         )

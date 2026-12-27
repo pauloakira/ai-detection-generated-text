@@ -46,8 +46,10 @@ class DocumentAnalysisService:
         self.batch_size = batch_size
 
     def prepare(self, data: bytes, filename: str) -> tuple[Document, list[Window]]:
-        doc = self.extractor.extract(data, filename)
-        windows = make_windows(doc, self.provider.calibration().window)
+        # The calibration says which normaliser its features were computed on.
+        window = self.provider.calibration().window
+        doc = self.extractor.extract(data, filename, window.normaliser_version)
+        windows = make_windows(doc, window)
         if not windows:
             raise EmptyDocument("No analysable prose found in this file "
                                 "(after removing references, tables, captions, …).")

@@ -43,7 +43,8 @@ class BatchDetector(Detector, Protocol):
 class TextExtractor(Protocol):
     """Turns an uploaded file into a normalised `Document` (infrastructure)."""
 
-    def extract(self, data: bytes, filename: str) -> Document: ...
+    def extract(self, data: bytes, filename: str,
+                normaliser_version: int = 1) -> Document: ...
 
 
 # --- Pure ensembling rules (no side effects; trivially unit-testable) ---------

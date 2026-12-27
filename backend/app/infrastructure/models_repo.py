@@ -75,8 +75,11 @@ class ModelRepository:
             raise ValueError(f"{relative!r} resolves outside MODELS_DIR")
         return path
 
-    def calibration_files(self, version: str | None = None) -> list[Path]:
-        """Every available calibration.json (or just the pinned version's)."""
+    def calibration_files(self, version: str | None = None,
+                          file: Path | None = None) -> list[Path]:
+        """Every available calibration.json (or just the pinned version's, or `file`)."""
+        if file is not None:
+            return [file]  # a missing file is reported by the loader, not skipped
         if not self.calibration_dir.is_dir():
             return []
         names = [version] if version else [p.name for p in self.calibration_dir.iterdir()]

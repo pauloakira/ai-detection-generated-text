@@ -7,6 +7,16 @@ loaded after its `model.safetensors` matches the hash. If it is missing or diffe
 detector is unavailable (never the stock model under a calibration fitted for other
 weights), so the fused result reads "uncalibrated" and `/models` says why.
 
+Heads: a binary head scores softmax(logits)[1], as always. A k-class head (the
+four-class candidates: 0 human, 1 edited human, 2 AI, 3 edited AI) scores the logit of
+P(accusing classes) = logsumexp(z[ai]) − logsumexp(z[rest]), with the accusing classes
+from the calibration's `ai_classes` or, if absent, the upper half (as `ai_logit` in
+research/data/pipeline/finetune.py). A calibration fitted on a binary model never runs
+a k-class one, and `num_labels` must match the loaded config.
+
+Staging: `ENCODER_MODEL_DIR` points at a model folder outside the calibration's path
+(e.g. a candidate under datasets/staging_models); a calibration hash still applies.
+
 Raw output: softmax(logits)[AI class]; exposed to calibration as features `prob`
 and `logit` (= log(prob / (1 − prob))).
 """
@@ -52,6 +62,7 @@ class EncoderDetector:
         device: str = "auto",
         repo_id: str = "GeorgeDrayson/modernbert-ai-detection",
         max_tokens: int = 512,
+        model_dir_override: Path | None = None,
     ) -> None:
         self._repo = repo
         self._calibration = calibration
@@ -63,11 +74,22 @@ class EncoderDetector:
         self._model: Any = None
         self._tok: Any = None
         self.source = repo_id  # what was (or will be) loaded, for /models
+        self.model_dir_override = model_dir_override
+        self.num_labels = 2
+        self.ai_classes: tuple[int, ...] = (AI_CLASS,)
 
     def resolve_weights(self) -> tuple[Path | None, str]:
         """(folder to load, label). Folder None = stock checkpoint not cached.
         Raises WeightsError when the calibration names local weights that cannot be used."""
         entry = self._calibration().detectors.get(NAME)
+        if self.model_dir_override is not None:
+            folder = self.model_dir_override.expanduser()
+            self.source = str(folder)
+            if not (folder / "config.json").is_file():
+                raise WeightsError(f"ENCODER_MODEL_DIR {folder} has no config.json")
+            if entry is not None and entry.model_sha256:
+                self._verify(folder, entry.model_sha256, str(folder), "")
+            return folder, str(folder)
         if entry is None or not entry.model_sha256:
             return self._repo.hf_snapshot(self.repo_id), self.repo_id
         want = entry.model_sha256
@@ -80,14 +102,39 @@ class EncoderDetector:
             folder = self._repo.local_path(entry.model)
         except ValueError as e:
             raise WeightsError(f"calibration model path rejected: {e}") from e
+        self._verify(folder, want, entry.model, " under MODELS_DIR")
+        return folder, entry.model
+
+    @staticmethod
+    def _verify(folder: Path, want: str, label: str, where: str) -> None:
+        if not _SHA256.fullmatch(want):
+            raise WeightsError(f"model_sha256 {want!r} is not a sha256 hex digest")
         weights = folder / WEIGHTS_FILE
         if not weights.is_file():
-            raise WeightsError(f"{entry.model}/{WEIGHTS_FILE} not found under MODELS_DIR")
+            raise WeightsError(f"{label}/{WEIGHTS_FILE} not found{where}")
         got = sha256_file(weights)
         if got != want:
-            raise WeightsError(f"{entry.model}/{WEIGHTS_FILE} sha256 {got[:12]}… does not "
+            raise WeightsError(f"{label}/{WEIGHTS_FILE} sha256 {got[:12]}… does not "
                                f"match the calibration's {want[:12]}…")
-        return folder, entry.model
+
+    def head_classes(self, num_labels: int) -> tuple[int, ...]:
+        """Accusing classes for a head with `num_labels` outputs, or WeightsError when the
+        calibration was fitted on a different head."""
+        cal = self._calibration()
+        entry = cal.detectors.get(NAME)
+        want_k = entry.num_labels if entry is not None else None
+        if want_k is not None and want_k != num_labels:
+            raise WeightsError(f"model has {num_labels} labels, calibration expects {want_k}")
+        if want_k is None and num_labels != 2 and cal.calibrated:
+            raise WeightsError(f"model has {num_labels} labels but calibration "
+                               f"{cal.version} was fitted on a binary head")
+        if entry is not None and entry.ai_classes is not None:
+            return entry.ai_classes
+        if num_labels == 2:
+            return (AI_CLASS,)
+        if num_labels < 2:
+            raise WeightsError(f"model has {num_labels} label(s); need at least 2")
+        return tuple(range(num_labels // 2, num_labels))
 
     def load(self) -> None:
         if not self.state.begin():
@@ -114,12 +161,18 @@ class EncoderDetector:
             device, dtype = pick_device(self._device_pref)
             tok = AutoTokenizer.from_pretrained(str(path))
             model = AutoModelForSequenceClassification.from_pretrained(str(path), dtype=dtype)
+            k = int(model.config.num_labels)
+            ai_classes = self.head_classes(k)
             model.to(device).eval()
             with torch.inference_mode():
                 model(**tok("Warm up.", return_tensors="pt").to(device))
             self._tok, self._model, self.device = tok, model, device
+            self.num_labels, self.ai_classes = k, ai_classes
+            head = "" if k == 2 else f", {k}-class head, AI = {list(ai_classes)}"
             self.state.finish("ready", f"{self.source}, {device} "
-                                       f"{str(dtype).removeprefix('torch.')}")
+                                       f"{str(dtype).removeprefix('torch.')}{head}")
+        except WeightsError as e:
+            self.state.finish("unavailable", str(e))
         except Exception as e:  # noqa: BLE001
             self.state.finish("failed", f"{type(e).__name__}: {e}")
 
@@ -138,18 +191,35 @@ class EncoderDetector:
                         max_length=self.max_tokens).to(self.device)
         with INFERENCE_LOCK, torch.inference_mode():
             logits = self._model(**enc).logits.float()
-            probs = torch.softmax(logits, dim=-1)[:, AI_CLASS].cpu().tolist()
+            feats_list = self.head_features(logits)
         cal = self._calibration()
         out = []
-        for p in probs:
-            q = min(max(p, 1e-6), 1 - 1e-6)
-            feats = {"prob": p, "logit": math.log(q / (1 - q))}
+        for feats in feats_list:
+            p = feats["prob"]
             out.append(Signal(
                 detector=NAME, version=VERSION,
                 score=round(cal.detector_probability(NAME, p, feats), 4),
                 features=tuple((k, round(v, 5)) for k, v in feats.items()),
             ))
         return out
+
+    def head_features(self, logits: Any) -> list[dict[str, float]]:
+        """`prob` and `logit` of the accusing classes, per row of a (n, k) logits tensor."""
+        import torch
+
+        if self.num_labels == 2 and self.ai_classes == (AI_CLASS,):
+            # Binary head: exactly the scores the live calibrations were fitted on.
+            probs = torch.softmax(logits, dim=-1)[:, AI_CLASS].cpu().tolist()
+            out = []
+            for p in probs:
+                q = min(max(p, 1e-6), 1 - 1e-6)
+                out.append({"prob": p, "logit": math.log(q / (1 - q))})
+            return out
+        ai = list(self.ai_classes)
+        rest = [c for c in range(logits.shape[1]) if c not in self.ai_classes]
+        z = (logits[:, ai].logsumexp(1) - logits[:, rest].logsumexp(1)).cpu().tolist()
+        return [{"prob": 1.0 / (1.0 + math.exp(-v)) if v > -700 else 0.0, "logit": v}
+                for v in z]
 
     def info(self) -> ModelInfo:
         if self.source == self.repo_id:

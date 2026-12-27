@@ -20,7 +20,7 @@ SUPPORTED_EXTENSIONS = tuple(sorted(READERS))
 
 
 class DocumentExtractor:
-    def extract(self, data: bytes, filename: str) -> Document:
+    def extract(self, data: bytes, filename: str, normaliser_version: int = 1) -> Document:
         ext = PurePath(filename).suffix.lower()
         reader = READERS.get(ext)
         if reader is None:
@@ -35,10 +35,11 @@ class DocumentExtractor:
         except Exception as e:  # corrupt/encrypted files surface as a clean 4xx
             raise UnsupportedFormat(f"Could not read {ext} file: {e}") from e
         assembled = assemble(blocks)
-        text, mapping = normalize_with_map(assembled.text)
+        text, mapping = normalize_with_map(assembled.text, normaliser_version)
         inverse = _inverse(mapping, len(assembled.text))
         chapters = tuple(
-            Chapter(index=i, title=normalize_with_map(title)[0] or f"Section {i + 1}",
+            Chapter(index=i,
+                    title=normalize_with_map(title, normaliser_version)[0] or f"Section {i + 1}",
                     start=inverse[start], end=inverse[end])
             for i, (title, start, end) in enumerate(assembled.chapters)
         )
